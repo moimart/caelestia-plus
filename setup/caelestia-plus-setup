@@ -202,7 +202,7 @@ fi
 
 # ---- User services ----
 seed "$lib/download-sorter/config.example.toml" "$config/download-sorter/config.toml"
-for unit in download-sorter appimage-desktop; do
+for unit in download-sorter appimage-desktop caelestia-musicd; do
     if ! systemctl --user is-enabled --quiet "$unit" 2>/dev/null; then
         run systemctl --user enable --now "$unit" || echo "note: couldn't enable $unit (no user session bus?)"
         done_+=("$unit.service enabled")

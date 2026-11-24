@@ -273,9 +273,11 @@ check() {
             quiet node "$t" || fail=1
         done
     fi
-    if grep -q '^shell/extras/camerad/.*\.rs$' <<< "$list"; then
-        (cd shell/extras/camerad && cargo fmt --check) || fail=1
-    fi
+    for crate in camerad musicd; do
+        if grep -q "^shell/extras/$crate/.*\\.rs\$" <<< "$list"; then
+            (cd shell/extras/$crate && cargo fmt --check) || fail=1
+        fi
+    done
 
     if [ "$fail" = 0 ]; then
         note "checked ${#files[@]} files: all good"

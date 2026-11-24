@@ -1,0 +1,27 @@
+[package]
+name = "caelestia-musicd"
+version = "0.1.0"
+edition = "2024"
+description = "Music Assistant for the Caelestia shell: the connection to the server, this computer as a speaker (Sendspin), and MPRIS"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+libc = "0.2"
+mdns-sd = "0.13"
+pipewire = { version = "0.10", features = ["v0_3_50"] }
+rand = "0.9"
+serde_json = "1"
+sha2 = "0.10"
+snow = { version = "0.10", default-features = false, features = ["default-resolver", "std", "use-curve25519", "use-chacha20poly1305", "use-aes-gcm", "use-sha2", "use-getrandom"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "fs", "process", "signal"] }
+tokio-tungstenite = "0.30"
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

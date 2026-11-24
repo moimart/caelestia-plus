@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Music
+GenericName=Music Assistant player
+Comment=Play your Music Assistant library on any speaker, or on this computer
+Exec=caelestia-music
+Icon=multimedia-audio-player
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;assistant;player;speaker;sendspin;lyrics;
+StartupNotify=false

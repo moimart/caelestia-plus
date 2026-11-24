@@ -23,6 +23,7 @@ developed and kept in sync is in [FORK.md](FORK.md).
 - [Launchpad](#launchpad)
 - [Emoji picker](#emoji-picker)
 - [Audio mixer](#audio-mixer)
+- [Music](#music)
 - [Window cards](#window-cards)
 - [Camera](#camera)
 - [Lock screen](#lock-screen)
@@ -225,6 +226,33 @@ using sound, after the default output and microphone.
   Pans last while the app's stream does, and while the shell runs.
 - Apps that record get a red mic badge and list microphones instead. Esc, or
   a click outside, closes it.
+
+## Music
+
+![Music: Now Playing with the queue, on the shell's colours](docs/screenshots/music.png)
+
+**Music** (in the launcher, or `caelestia-music`) is a player for
+[Music Assistant](https://music-assistant.io), in the shell's look and
+colours.
+
+- **Finds the server by itself**: the Music Assistant announced on the
+  network, preferring the one on the host of your Home Assistant (where it
+  usually runs as an add-on). Settings takes an address if it can't.
+- **Signs in once**: it opens Music Assistant's login page in the browser,
+  with "Log in with Home Assistant" when the server offers it, and keeps a
+  long-lived token (`~/.config/caelestia/music/token`, 0600).
+- **Every player**: browse and search the library and every provider, play
+  now, next or last, start a radio from anything, and control any speaker.
+  Players moves the music from one speaker to another, groups speakers and
+  sets each one's volume.
+- **This computer as a speaker**: it registers itself with Music Assistant as
+  a Sendspin player and plays in sync with the others, through PipeWire. That
+  runs in a user service (`caelestia-musicd`), so the music keeps playing with
+  the window closed. Switch it off or rename it in Settings.
+- **Now Playing** with the queue (reorder, remove, save as a playlist) and
+  time-synced lyrics: click a line to jump there.
+- **MPRIS**: the player you control shows in the shell's media widgets, the
+  lock screen and the media keys.
 
 ## Window cards
 

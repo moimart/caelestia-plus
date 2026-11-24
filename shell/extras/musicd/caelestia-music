@@ -1,0 +1,22 @@
+#!/bin/sh
+# caelestia-music: the Music Assistant window (music.qml next to the shell's
+# shell.qml). A second launch brings the open window forward.
+
+for dir in "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/caelestia" /etc/xdg/quickshell/caelestia; do
+    if [ -f "$dir/music.qml" ]; then
+        qml="$dir/music.qml"
+        break
+    fi
+done
+if [ -z "$qml" ]; then
+    echo "caelestia-music: music.qml not found" >&2
+    exit 1
+fi
+
+# The daemon plays and keeps the connection; the window only shows it
+systemctl --user start caelestia-musicd.service 2> /dev/null || true
+
+if qs ipc -p "$qml" call music show > /dev/null 2>&1; then
+    exit 0
+fi
+exec qs -n -d -p "$qml"

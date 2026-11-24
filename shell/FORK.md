@@ -50,6 +50,22 @@ package, which replaces the AUR `caelestia-shell`.
   Settings are in Nexus → Keyboard shortcuts (`keybinds.*` in shell.json).
   Sizes are under `sizes.keybinds` in the tokens.
 
+- **Music** (`music.qml`, `modules/music/`, `extras/musicd/`): a Music
+  Assistant player. The window is a Quickshell process of its own
+  (`qs -p <shell>/music.qml`, launched by `caelestia-music`), so it uses the
+  shell's components and colours without touching the shell. Everything else
+  is `caelestia-musicd`, a Rust user service: the WebSocket to Music
+  Assistant (found over mDNS `_mass._tcp`, preferring the Home Assistant
+  host; signed in through the server's `/login?return_url=` page with a
+  loopback callback, then `auth/token/create`), this computer as a Sendspin
+  player (Noise KKpsk2 as responder with the spec's Sentinel PSK and
+  unpaired access, which Music Assistant approves as a guest; the spec's
+  Kalman time filter; PCM into a PipeWire stream, kept on the server's
+  timeline by dropping or repeating a frame), and MPRIS for the player in
+  view. The window talks to it in JSON lines over
+  `$XDG_RUNTIME_DIR/caelestia/music.sock` (see `extras/musicd/src/ipc.rs`).
+  Written from the Music Assistant and Sendspin sources and specs; Mass
+  (Dukko/mass) was the feature reference only.
 - **Audio mixer** (`modules/mixer/`): Super+V (`caelestia:mixer`, IPC
   `mixer`) opens a channel strip per app over the focused monitor, after the
   default output and microphone. Each strip's device chip is where its links

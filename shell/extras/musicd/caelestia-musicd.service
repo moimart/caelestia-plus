@@ -1,0 +1,13 @@
+[Unit]
+Description=Music Assistant for the Caelestia shell: this computer as a speaker, and MPRIS
+Documentation=https://github.com/moimart/caelestia-plus
+After=pipewire.service pipewire-pulse.service
+Wants=pipewire.service
+
+[Service]
+ExecStart=/usr/lib/caelestia/caelestia-musicd
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
