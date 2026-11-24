@@ -2,15 +2,18 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import M3Shapes
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.containers
+import qs.components.controls
 import qs.services
 import qs.modules.music
 
-// What's playing, then rows to get back into things: recently played and
-// added, playlists, favourite artists, and the server's recommendations
+// A greeting, what's playing, then rows to get back into things: recently
+// played and added, playlists, favourite artists, and the server's
+// recommendations
 StyledFlickable {
     id: root
 
@@ -60,7 +63,7 @@ StyledFlickable {
         });
     }
 
-    contentHeight: column.implicitHeight + Tokens.padding.large * 2
+    contentHeight: column.implicitHeight + Tokens.padding.large * 2 + 96
     flickableDirection: Flickable.VerticalFlick
 
     Component.onCompleted: load()
@@ -81,18 +84,135 @@ StyledFlickable {
         width: root.width - Tokens.padding.large * 2
         spacing: Tokens.spacing.extraLarge
 
-        StyledText {
+        ColumnLayout {
+            Layout.topMargin: Tokens.padding.extraLarge
             Layout.leftMargin: Tokens.padding.small
-            text: {
-                const h = new Date().getHours();
-                return h < 5 ? Tr.tr("Good night") : h < 12 ? Tr.tr("Good morning") : h < 18 ? Tr.tr("Good afternoon") : Tr.tr("Good evening");
+            spacing: 0
+
+            StyledText {
+                text: {
+                    const h = new Date().getHours();
+                    return h < 5 ? Tr.tr("Good night") : h < 12 ? Tr.tr("Good morning") : h < 18 ? Tr.tr("Good afternoon") : Tr.tr("Good evening");
+                }
+                font.family: Tokens.font.headline.large.family
+                font.pointSize: Tokens.font.headline.large.pointSize * 1.6
+                font.weight: Font.Bold
             }
-            font: Tokens.font.headline.large
+
+            StyledText {
+                text: [(Music.status.server?.name ?? "").replace(/\s*\([0-9a-f]{8}-[^)]*\)$/, ""), Music.status.server?.version ? `v${Music.status.server.version}` : ""].filter(x => x).join(" · ")
+                color: Colours.palette.m3onSurfaceVariant
+                font.family: Tokens.font.title.small.family
+                font.pointSize: Tokens.font.title.small.pointSize
+                font.weight: Font.DemiBold
+            }
+        }
+
+        // What's playing
+        StyledRect {
+            Layout.fillWidth: true
+            visible: !!Music.current || !!Music.player?.current_media
+            implicitHeight: 200
+            radius: 56
+            color: Colours.palette.m3primaryContainer
+
+            StateLayer {
+                radius: parent.radius
+                color: Colours.palette.m3onPrimaryContainer
+                onClicked: Nav.nowPlaying = true
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Tokens.padding.extraLarge
+                anchors.rightMargin: Tokens.padding.extraLarge * 1.5
+                spacing: Tokens.spacing.extraLarge
+
+                Artwork {
+                    implicitWidth: 160
+                    implicitHeight: 160
+                    item: Music.currentMedia ?? Music.current
+                    size: 512
+                    shape: MaterialShape.Cookie12Sided
+                    spin: Music.playing
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Tr.tr("NOW PLAYING · %1").arg(Music.player?.display_name ?? Music.player?.name ?? "").toUpperCase()
+                        elide: Text.ElideRight
+                        color: Colours.palette.m3onPrimaryContainer
+                        font.family: Tokens.font.label.medium.family
+                        font.pointSize: Tokens.font.label.medium.pointSize
+                        font.weight: Font.Bold
+                        font.letterSpacing: 1.5
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Music.currentMedia?.name ?? Music.player?.current_media?.title ?? ""
+                        elide: Text.ElideRight
+                        color: Colours.palette.m3onPrimaryContainer
+                        font.family: Tokens.font.headline.small.family
+                        font.pointSize: Tokens.font.headline.small.pointSize
+                        font.weight: Font.Bold
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Music.artists(Music.currentMedia) || (Music.player?.current_media?.artist ?? "")
+                        elide: Text.ElideRight
+                        color: Qt.alpha(Colours.palette.m3onPrimaryContainer, 0.8)
+                        font: Tokens.font.title.small
+                    }
+
+                    StyledSlider {
+                        Layout.fillWidth: true
+                        Layout.topMargin: Tokens.spacing.medium
+                        implicitHeight: 16
+                        wavy: Prefs.wavy && Music.playing
+                        animateWave: Music.playing
+                        fgColour: Colours.palette.m3onPrimaryContainer
+                        bgColour: Qt.alpha(Colours.palette.m3onPrimaryContainer, 0.2)
+                        from: 0
+                        to: Math.max(1, Music.duration)
+                        value: pressed ? value : Music.elapsed
+                        enabled: Music.duration > 0
+                        onMoved: Music.seek(value)
+                    }
+                }
+
+                StyledRect {
+                    Layout.leftMargin: Tokens.spacing.large
+                    implicitWidth: 124
+                    implicitHeight: 76
+                    radius: Tokens.rounding.full
+                    color: Colours.palette.m3primary
+
+                    StateLayer {
+                        radius: parent.radius
+                        color: Colours.palette.m3onPrimary
+                        onClicked: Music.playPause()
+                    }
+
+                    MaterialIcon {
+                        anchors.centerIn: parent
+                        text: Music.playing ? "pause" : "play_arrow"
+                        fill: 1
+                        color: Colours.palette.m3onPrimary
+                        font: Tokens.font.icon.extraLarge
+                    }
+                }
+            }
         }
 
         Shelf {
             Layout.fillWidth: true
-            title: Tr.tr("Recently played")
+            title: Tr.tr("Jump back in")
             items: root.recent
         }
 

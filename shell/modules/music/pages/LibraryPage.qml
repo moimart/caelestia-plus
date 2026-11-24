@@ -18,33 +18,35 @@ Item {
     readonly property var kinds: [
         {
             key: "albums",
-            label: Tr.tr("Albums"),
-            icon: "album"
+            label: Tr.tr("Albums")
         },
         {
             key: "artists",
-            label: Tr.tr("Artists"),
-            icon: "person"
-        },
-        {
-            key: "tracks",
-            label: Tr.tr("Tracks"),
-            icon: "music_note"
+            label: Tr.tr("Artists")
         },
         {
             key: "playlists",
-            label: Tr.tr("Playlists"),
-            icon: "queue_music"
+            label: Tr.tr("Playlists")
         },
         {
             key: "radios",
-            label: Tr.tr("Radio"),
-            icon: "radio"
+            label: Tr.tr("Radio")
+        },
+        {
+            key: "tracks",
+            label: Tr.tr("Tracks")
         },
         {
             key: "podcasts",
-            label: Tr.tr("Podcasts"),
-            icon: "podcasts"
+            label: Tr.tr("Podcasts")
+        },
+        {
+            key: "genres",
+            label: Tr.tr("Genres")
+        },
+        {
+            key: "browse",
+            label: Tr.tr("Browse")
         }
     ]
     readonly property var orders: [
@@ -74,10 +76,10 @@ Item {
         }
     ]
 
-    property string kind: "albums"
-    // kind -> { search, favorite, order }
-    property var prefs: ({})
-    readonly property var pref: prefs[kind] ?? {
+    property string kind: Prefs.libraryKind
+    // Browse: the folders opened, the top one last
+    property var browsePath: []
+    readonly property var pref: Prefs.library[kind] ?? {
         search: "",
         favorite: false,
         order: "sort_name"
@@ -88,11 +90,15 @@ Item {
     property int generation
 
     function setPref(key: string, value: var): void {
-        const next = Object.assign({}, prefs);
-        next[kind] = Object.assign({}, pref);
-        next[kind][key] = value;
-        prefs = next;
+        const next = Object.assign({}, pref);
+        next[key] = value;
+        Prefs.setLibrary(kind, next);
         reload();
+    }
+
+    function setKind(k: string): void {
+        Prefs.set("libraryKind", k);
+        kind = k;
     }
 
     function reload(): void {
@@ -109,11 +115,24 @@ Item {
             return;
         loading = true;
         const gen = generation;
+        if (kind === "browse") {
+            const path = browsePath[browsePath.length - 1]?.path ?? null;
+            Music.call("music/browse", {
+                path: path
+            }, (result, error) => {
+                if (gen !== root.generation)
+                    return;
+                root.loading = false;
+                root.exhausted = true;
+                root.items = (result ?? []).filter(i => i.name !== "..");
+            });
+            return;
+        }
         const page = 60;
         const args = {
             limit: page,
             offset: items.length,
-            order_by: pref.order === "year_desc" && kind !== "albums" ? "sort_name" : pref.order,
+            order_by: (pref.order === "year_desc" && kind !== "albums") || (kind === "genres" && !["sort_name", "random"].includes(pref.order)) ? "sort_name" : pref.order,
             search: pref.search || null,
             favorite: pref.favorite ? true : null
         };
@@ -127,7 +146,10 @@ Item {
         });
     }
 
-    onKindChanged: reload()
+    onKindChanged: {
+        browsePath = [];
+        reload();
+    }
     Component.onCompleted: reload()
 
     Connections {
@@ -143,29 +165,99 @@ Item {
         anchors.margins: Tokens.padding.large
         spacing: Tokens.spacing.medium
 
-        // The kinds
-        Flow {
+        RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: Tokens.padding.large
+            spacing: Tokens.spacing.large
+
+            StyledText {
+                Layout.leftMargin: Tokens.padding.small
+                text: Tr.tr("Library")
+                font.family: Tokens.font.headline.large.family
+                font.pointSize: Tokens.font.headline.large.pointSize * 1.6
+                font.weight: Font.Bold
+            }
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            // The kinds
+            StyledRect {
+                implicitWidth: kindRow.implicitWidth + 6
+                implicitHeight: 42
+                radius: Tokens.rounding.full
+                color: Colours.tPalette.m3surfaceContainer
+
+                RowLayout {
+                    id: kindRow
+
+                    anchors.centerIn: parent
+                    spacing: 2
+
+                    Repeater {
+                        model: root.kinds
+
+                        StyledRect {
+                            id: kindTab
+
+                            required property var modelData
+                            readonly property bool active: root.kind === modelData.key
+
+                            implicitWidth: kindLabel.implicitWidth + Tokens.padding.medium * 2
+                            implicitHeight: 36
+                            radius: Tokens.rounding.full
+                            color: active ? Colours.palette.m3secondaryContainer : "transparent"
+
+                            StateLayer {
+                                radius: parent.radius
+                                color: Colours.palette.m3onSecondaryContainer
+                                onClicked: root.setKind(kindTab.modelData.key)
+                            }
+
+                            StyledText {
+                                id: kindLabel
+
+                                anchors.centerIn: parent
+                                text: kindTab.modelData.label
+                                color: kindTab.active ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurfaceVariant
+                                font.family: Tokens.font.label.large.family
+                                font.pointSize: Tokens.font.label.large.pointSize
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Browse: where in the folders
+        RowLayout {
+            Layout.fillWidth: true
+            visible: root.kind === "browse" && root.browsePath.length > 0
             spacing: Tokens.spacing.small
 
-            Repeater {
-                model: root.kinds
-
-                IconTextButton {
-                    required property var modelData
-
-                    type: root.kind === modelData.key ? IconTextButton.Filled : IconTextButton.Tonal
-                    icon: modelData.icon
-                    text: modelData.label
-                    padding: Tokens.padding.small
-                    horizontalPadding: Tokens.padding.medium
-                    onClicked: root.kind = modelData.key
+            IconButton {
+                type: IconButton.Tonal
+                icon: "arrow_upward"
+                onClicked: {
+                    root.browsePath = root.browsePath.slice(0, -1);
+                    root.reload();
                 }
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                text: root.browsePath.map(f => f.name).join(" › ")
+                elide: Text.ElideLeft
+                color: Colours.palette.m3onSurfaceVariant
+                font: Tokens.font.title.small
             }
         }
 
         RowLayout {
             Layout.fillWidth: true
+            visible: root.kind !== "browse"
             spacing: Tokens.spacing.medium
 
             SearchBar {
@@ -193,6 +285,7 @@ Item {
             }
 
             IconTextButton {
+                visible: root.kind !== "genres"
                 type: root.pref.favorite ? IconTextButton.Filled : IconTextButton.Tonal
                 icon: "favorite"
                 text: Tr.tr("Favourites")
@@ -225,6 +318,7 @@ Item {
                 anchors.fill: parent
                 visible: root.kind !== "tracks"
                 clip: true
+                bottomMargin: 96
                 cellWidth: width / columns
                 cellHeight: cellWidth - Tokens.spacing.large + 72
                 model: root.kind !== "tracks" ? root.items : []
@@ -247,6 +341,16 @@ Item {
                         y: Tokens.padding.small
                         item: cell.modelData
                         size: grid.cellWidth - Tokens.spacing.large
+                        // Folders open here
+                        customOpen: true
+                        onOpenRequested: {
+                            if (cell.modelData.media_type === "folder") {
+                                root.browsePath = [...root.browsePath, cell.modelData];
+                                root.reload();
+                            } else {
+                                Nav.open(cell.modelData);
+                            }
+                        }
                     }
                 }
 
@@ -261,6 +365,7 @@ Item {
                 anchors.fill: parent
                 visible: root.kind === "tracks"
                 clip: true
+                bottomMargin: 96
                 model: root.kind === "tracks" ? root.items : []
                 boundsBehavior: Flickable.StopAtBounds
                 onAtYEndChanged: {

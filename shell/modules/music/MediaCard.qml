@@ -11,6 +11,8 @@ Item {
 
     required property var item
     property real size: 176
+    // Opening is left to openRequested
+    property bool customOpen
     readonly property bool round: item?.media_type === "artist"
     readonly property string subtitle: {
         switch (item?.media_type) {
@@ -20,12 +22,18 @@ Item {
             return item.owner || Tr.tr("Playlist");
         case "radio":
             return Tr.tr("Radio");
+        case "genre":
+            return Tr.tr("Genre");
+        case "folder":
+            return "";
         case "album":
             return [Music.artists(item), item.year].filter(x => x).join(" · ");
         default:
             return Music.artists(item);
         }
     }
+
+    signal openRequested
 
     implicitWidth: size
     implicitHeight: art.height + Tokens.spacing.small + texts.implicitHeight
@@ -40,7 +48,7 @@ Item {
             if (event.button === Qt.RightButton)
                 Nav.menu(root.item, this, event.x, event.y);
             else
-                Nav.open(root.item);
+                root.customOpen ? root.openRequested() : Nav.open(root.item);
         }
     }
 
@@ -51,7 +59,7 @@ Item {
         height: root.size
         item: root.item
         size: root.size * 2
-        radius: root.round ? root.size / 2 : Tokens.rounding.large
+        radius: root.round ? root.size / 2 : root.size * 0.2
     }
 
     // Play it all
@@ -115,7 +123,9 @@ Item {
             horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
             text: root.item?.name ?? ""
             elide: Text.ElideRight
-            font: Tokens.font.title.small
+            font.family: Tokens.font.title.small.family
+            font.pointSize: Tokens.font.title.small.pointSize
+            font.weight: Font.DemiBold
         }
 
         StyledText {

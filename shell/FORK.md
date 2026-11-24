@@ -64,6 +64,9 @@ package, which replaces the AUR `caelestia-shell`.
   timeline by dropping or repeating a frame), and MPRIS for the player in
   view. The window talks to it in JSON lines over
   `$XDG_RUNTIME_DIR/caelestia/music.sock` (see `extras/musicd/src/ipc.rs`).
+  The layout follows Mass's (an icon rail, Now Playing's card and tabs, the
+  floating player), rebuilt from the shell's own components and Material
+  shapes; AI Radio talks to the server's `ai_radio/*` commands.
   Written from the Music Assistant and Sendspin sources and specs; Mass
   (Dukko/mass) was the feature reference only.
 - **Audio mixer** (`modules/mixer/`): Super+V (`caelestia:mixer`, IPC

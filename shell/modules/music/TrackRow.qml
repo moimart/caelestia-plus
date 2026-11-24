@@ -20,7 +20,15 @@ Item {
 
     signal activated
 
-    implicitHeight: 60
+    implicitHeight: 68
+
+    StyledRect {
+        anchors.fill: parent
+        anchors.topMargin: 1.5
+        anchors.bottomMargin: 1.5
+        radius: Tokens.rounding.medium
+        color: root.current ? Qt.alpha(Colours.palette.m3primaryContainer, 0.6) : Colours.tPalette.m3surfaceContainer
+    }
 
     StateLayer {
         anchors.fill: parent
@@ -37,7 +45,7 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: Tokens.padding.small
+        anchors.leftMargin: Tokens.padding.medium
         anchors.rightMargin: Tokens.padding.small
         spacing: Tokens.spacing.medium
 
@@ -86,7 +94,9 @@ Item {
                 text: root.item?.name ?? ""
                 elide: Text.ElideRight
                 color: root.current ? Colours.palette.m3primary : Colours.palette.m3onSurface
-                font: Tokens.font.body.large
+                font.family: Tokens.font.title.small.family
+                font.pointSize: Tokens.font.title.small.pointSize
+                font.weight: Font.DemiBold
             }
 
             StyledText {
@@ -99,11 +109,12 @@ Item {
                 }
                 elide: Text.ElideRight
                 color: Colours.palette.m3onSurfaceVariant
-                font: Tokens.font.body.small
+                font: Tokens.font.body.medium
             }
         }
 
         IconButton {
+            visible: root.favorite || rowHover.hovered
             type: IconButton.Text
             icon: "favorite"
             label.fill: root.favorite ? 1 : 0
@@ -123,7 +134,7 @@ Item {
             horizontalAlignment: Text.AlignRight
             text: root.item?.duration ? Music.formatTime(root.item.duration) : ""
             color: Colours.palette.m3onSurfaceVariant
-            font: Tokens.font.body.small
+            font: Tokens.font.label.large
         }
 
         IconButton {
@@ -131,5 +142,9 @@ Item {
             icon: "more_vert"
             onClicked: Nav.menu(root.item, this, width / 2, height / 2)
         }
+    }
+
+    HoverHandler {
+        id: rowHover
     }
 }

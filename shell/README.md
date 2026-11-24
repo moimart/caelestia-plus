@@ -249,8 +249,22 @@ colours.
   a Sendspin player and plays in sync with the others, through PipeWire. That
   runs in a user service (`caelestia-musicd`), so the music keeps playing with
   the window closed. Switch it off or rename it in Settings.
-- **Now Playing** with the queue (reorder, remove, save as a playlist) and
-  time-synced lyrics: click a line to jump there.
+- **Now Playing**: the cover cut to a turning Material cookie, the stream's
+  format (HR for hi-res; click it for the signal path from the source through
+  the server to each speaker), and beside it four tabs: time-synced
+  **lyrics** (click a line to jump there), **Up next** (play next, remove),
+  **AI DJ** and **About** (the track's facts). Along the foot: Autoplay,
+  Crossfade and a sleep timer; its ⋮ menu has stop, an audio overlay,
+  announcements, transfer, add to playlist, clear and save the queue.
+- **Library** by kind (albums, artists, playlists, radio, tracks, podcasts,
+  genres, and Browse for the providers' folders), each with its own filter,
+  favourites switch and order, kept between launches. Album, artist,
+  playlist and genre pages; the player floats over the foot of every page.
+- **AI Radio**, when the server's AI Radio plugin is on: a DJ per player
+  that talks between songs (its breaks sit in Up next, its words in the AI
+  DJ tab), stations to start, and hosts to pick.
+- **Server admin** pages (providers, users, statistics, party mode) open in
+  Music Assistant's web app from Settings.
 - **MPRIS**: the player you control shows in the shell's media widgets, the
   lock screen and the media keys.
 

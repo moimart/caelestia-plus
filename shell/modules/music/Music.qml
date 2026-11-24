@@ -29,15 +29,51 @@ Singleton {
     property var queueItems: []
     property bool loginPending
     property string loginError
+    // The server's providers (music sources, plugins): [ProviderInstance]
+    property var providers: []
+    // AI Radio (an optional plugin): its hosts by id, and the DJ on each queue
+    property var djHosts: ({})
+    property var djMap: ({})
+    // When the sleep timer stops the player in view (seconds since the epoch), or 0
+    property real sleepAt
+    // Sounds to lay over the music (Music Assistant's sound effects)
+    property var soundEffects: []
+    readonly property bool aiAvailable: providers.some(p => p.domain === "ai_radio" && p.available !== false)
+    readonly property var dj: djFor(queueId)
+    // The stream as it reaches the player: { label: "HR" | codec, detail }, or null
+    readonly property var quality: {
+        const sd = current?.streamdetails;
+        const fmt = sd?.audio_format;
+        if (!fmt?.sample_rate)
+            return null;
+        const codec = String(fmt.content_type ?? "").toUpperCase();
+        const q = sd.audio_processing?.input_fidelity?.quality ?? "";
+        const hires = q && q !== "unknown" ? q === "hi_res" : (fmt.bit_depth ?? 16) > 16 || fmt.sample_rate > 48000;
+        return {
+            label: hires ? "HR" : codec || "?",
+            hires: hires,
+            detail: `${codec} · ${fmt.sample_rate / 1000} kHz · ${fmt.bit_depth}-bit`
+        };
+    }
 
     readonly property bool ready: linked && !!status.authenticated
     readonly property string serverUrl: status.server?.url ?? ""
     readonly property int schema: status.server?.schema ?? 0
 
+    // This computer's player: the Sendspin one, or the player Music Assistant
+    // shows in its place (one that plays through it)
+    readonly property string ownPlayerId: {
+        const id = speaker.playerId ?? "";
+        if (!id)
+            return "";
+        const wrap = Object.values(players).find(p => !p.hide_in_ui && (p.output_protocols ?? []).some(o => o.output_protocol_id === id));
+        return wrap?.player_id ?? id;
+    }
+
     // Players to show: not the hidden ones (members of a group a provider made)
     readonly property var playerList: Object.values(players).filter(p => !p.hide_in_ui && p.enabled !== false).sort((a, b) => {
-        const rank = p => p.player_id === speaker.playerId ? 0 : 1;
-        return rank(a) - rank(b) || (a.name ?? "").localeCompare(b.name ?? "");
+        const rank = p => p.player_id === ownPlayerId ? 0 : p.playback_state === "playing" ? 1 : p.available === false ? 3 : 2;
+        return rank(a) - rank(b) || (a.display_name ?? a.name ?? "").replace(/^\W+/, "").localeCompare((b.display_name ?? b.name ?? "").replace(/^\W+/, ""));
     })
 
     // The player in view: the chosen one, or this computer's while it plays,
@@ -46,7 +82,7 @@ Singleton {
         const chosen = players[focus];
         if (chosen)
             return chosen;
-        const own = players[speaker.playerId];
+        const own = players[ownPlayerId];
         if (own?.playback_state === "playing")
             return own;
         return playerList.find(p => p.playback_state === "playing") ?? own ?? playerList[0] ?? null;
@@ -147,15 +183,28 @@ Singleton {
         });
     }
 
+    // A player's volume; a group's is its members' together
+    function volumeOf(p: var): real {
+        return isGroupVolume(p) ? p.group_volume : (p?.volume_level ?? 0);
+    }
+
+    function mutedOf(p: var): bool {
+        return isGroupVolume(p) ? !!p.group_volume_muted : !!p?.volume_muted;
+    }
+
+    function isGroupVolume(p: var): bool {
+        return (p?.volume_level === null || p?.volume_level === undefined) && p?.group_volume !== null && p?.group_volume !== undefined;
+    }
+
     function setVolume(playerId: string, level: real): void {
-        call("players/cmd/volume_set", {
+        call(isGroupVolume(players[playerId]) ? "players/cmd/group_volume" : "players/cmd/volume_set", {
             player_id: playerId,
             volume_level: Math.round(Math.max(0, Math.min(100, level)))
         });
     }
 
     function setMuted(playerId: string, muted: bool): void {
-        call("players/cmd/volume_mute", {
+        call(isGroupVolume(players[playerId]) ? "players/cmd/group_volume_mute" : "players/cmd/volume_mute", {
             player_id: playerId,
             muted: muted
         });
@@ -237,6 +286,168 @@ Singleton {
             player_ids_to_add: add?.length ? add : null,
             player_ids_to_remove: remove?.length ? remove : null
         });
+    }
+
+    // --- the queue's options ---
+
+    function setAutoplay(on: bool): void {
+        queueCmd("autoplay", {
+            autoplay_enabled: on
+        });
+    }
+
+    function setCrossfade(on: bool): void {
+        queueCmd("crossfade", {
+            crossfade_enabled: on
+        });
+    }
+
+    // A sound effect's uri over the music, or "" for none
+    function setOverlay(source: string): void {
+        if (source)
+            queueCmd("overlay", {
+                enabled: true,
+                source: source
+            });
+        else
+            queueCmd("overlay", {
+                enabled: false
+            });
+    }
+
+    function stop(): void {
+        queueCmd("stop");
+    }
+
+    function clearQueue(): void {
+        queueCmd("clear");
+    }
+
+    function saveQueue(name: string): void {
+        queueCmd("save_as_playlist", {
+            name: name
+        });
+    }
+
+    function announce(message: string): void {
+        if (playerId && message)
+            call("players/cmd/play_announcement", {
+                player_id: playerId,
+                message: message
+            });
+    }
+
+    // Moves a queue item to play right after the current one
+    function playNext(item: var, index: int, currentIndex: int): void {
+        const shift = currentIndex + 1 - index;
+        if (shift !== 0)
+            moveQueueItem(item, shift);
+    }
+
+    function refreshSleep(): void {
+        const id = playerId;
+        if (!id || !ready) {
+            sleepAt = 0;
+            return;
+        }
+        call("players/sleep_timer/get", {
+            player_id: id
+        }, (r, error) => {
+            if (id === root.playerId)
+                root.sleepAt = !error && r > Date.now() / 1000 ? r : 0;
+        });
+    }
+
+    // Minutes from now, or 0 to turn it off
+    function setSleep(minutes: int): void {
+        if (!playerId)
+            return;
+        const done = () => root.refreshSleep();
+        if (minutes > 0) {
+            sleepAt = Date.now() / 1000 + minutes * 60;
+            call("players/sleep_timer/set", {
+                player_id: playerId,
+                seconds: minutes * 60
+            }, done);
+        } else {
+            sleepAt = 0;
+            call("players/sleep_timer/clear", {
+                player_id: playerId
+            }, done);
+        }
+    }
+
+    function loadSoundEffects(): void {
+        if (!soundEffects.length)
+            call("music/sound_effects", {}, r => root.soundEffects = r ?? []);
+    }
+
+    // --- AI Radio ---
+
+    function refreshProviders(): void {
+        call("providers", {}, r => {
+            root.providers = r ?? [];
+            root.refreshAi();
+        });
+    }
+
+    function refreshAi(): void {
+        if (!aiAvailable) {
+            djHosts = {};
+            djMap = {};
+            return;
+        }
+        call("ai_radio/hosts/list", {}, r => {
+            const hosts = {};
+            for (const h of r ?? [])
+                hosts[h.id] = h;
+            root.djHosts = hosts;
+        });
+        call("ai_radio/queue_dj/status", {}, r => root.djMap = r ?? {});
+    }
+
+    function djFor(id: string): var {
+        const v = djMap[id ?? ""];
+        const host = typeof v === "object" && v ? v.host_id : v;
+        return host ? (djHosts[host] ?? null) : null;
+    }
+
+    // A host's id, or "" to turn the DJ off
+    function setDj(hostId: string): void {
+        if (queueId)
+            call("ai_radio/queue_dj/set", {
+                queue_id: queueId,
+                host_id: hostId || null
+            }, () => root.refreshAi());
+    }
+
+    function hostName(id: string): string {
+        return djHosts[id]?.name ?? (id ? id.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()) : "AI DJ");
+    }
+
+    // A queue item's DJ break: { name, host, text }, or null for music
+    function djSegment(item: var): var {
+        const extra = item?.extra_attributes ?? {};
+        if (!("ai_radio_host_id" in extra) && item?.media_item?.provider !== "ai_radio")
+            return null;
+        return {
+            name: item.media_item?.name ?? item.name ?? "",
+            host: extra.ai_radio_host_id ?? "",
+            text: extra.ai_radio_rendered_text ?? ""
+        };
+    }
+
+    // The provider's name, for a provider instance id or domain
+    function providerName(id: string): string {
+        if (!id)
+            return "";
+        const p = providers.find(x => x.instance_id === id) ?? providers.find(x => x.domain === id);
+        return p?.name ?? id.split("--")[0].replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+    }
+
+    function webApp(route: string): void {
+        if (serverUrl)
+            Qt.openUrlExternally(`${serverUrl}/#/${route ?? ""}`);
     }
 
     function setFocus(id: string): void {
@@ -419,6 +630,13 @@ Singleton {
                     refreshQueueItems();
                 break;
             }
+        case "providers_updated":
+            refreshProviders();
+            break;
+        case "provider_event":
+            if (id === "ai_radio" || data?.event === "queue_dj_updated" || data?.event === "hosts_updated")
+                refreshAi();
+            break;
         case "queue_time_updated":
             {
                 const q = queues[id];
@@ -443,6 +661,13 @@ Singleton {
     }
 
     onQueueIdChanged: refreshQueueItems()
+    onPlayerIdChanged: refreshSleep()
+    onReadyChanged: {
+        if (ready) {
+            refreshProviders();
+            refreshSleep();
+        }
+    }
     onQueueChanged: updateElapsed()
     onPlayerChanged: updateElapsed()
 

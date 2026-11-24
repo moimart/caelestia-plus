@@ -20,6 +20,8 @@ Item {
     property var tracks: []
     property var albums: []
     property var similar: []
+    // A genre's rows (its albums, artists, tracks)
+    property var rows: []
     property bool loading
     property bool favorite: !!item?.favorite
     property string filter
@@ -44,7 +46,9 @@ Item {
             root.tracks = r ?? [];
             root.loading = false;
         };
-        Music.call(`music/${kind}s/get`, args(), r => {
+        Music.call(`music/${kind}s/get`, kind === "genre" ? {
+            item_id: item.item_id
+        } : args(), r => {
             if (r)
                 root.full = r;
         });
@@ -57,6 +61,15 @@ Item {
             break;
         case "podcast":
             Music.call("music/podcasts/podcast_episodes", args(), done);
+            break;
+        case "genre":
+            Music.call("music/genres/tracks", {
+                item_id: item.item_id,
+                limit: 50
+            }, done);
+            Music.call("music/genres/overview", Object.assign(args(), {
+                limit: 20
+            }), r => root.rows = (r ?? []).filter(f => f.items?.length && f.items[0]?.media_type !== "track"));
             break;
         case "artist":
             Music.call("music/artists/top_tracks", args(), (r, error) => {
@@ -75,6 +88,44 @@ Item {
         }
     }
 
+    function moreActions(): var {
+        const it = full ?? item;
+        const out = [
+            {
+                icon: "queue_play_next",
+                text: Tr.tr("Play next"),
+                run: () => Music.play(it, "next")
+            },
+            {
+                icon: "add_to_queue",
+                text: Tr.tr("Add to queue"),
+                run: () => Music.play(it, "add")
+            }
+        ];
+        if (tracks.length && kind !== "podcast")
+            out.push({
+                icon: "playlist_add",
+                text: Tr.tr("Add to playlist…"),
+                sub: "playlist",
+                items: tracks.filter(t => t.media_type === "track")
+            });
+        if (kind === "playlist" && it.is_editable && it.provider === "library")
+            out.push({
+                icon: "delete",
+                text: Tr.tr("Delete playlist"),
+                run: () => Music.call("music/playlists/remove", {
+                        item_id: it.item_id
+                    }, () => Nav.back())
+            });
+        if (kind !== "genre")
+            out.push({
+                icon: "open_in_new",
+                text: Tr.tr("Open in the web app"),
+                run: () => Music.webApp(`${kind}s/${it.item_id}/${it.provider}`)
+            });
+        return out;
+    }
+
     function subtitle(): string {
         const it = full ?? item;
         const parts = [];
@@ -89,7 +140,11 @@ Item {
                 parts.push(it.owner);
             break;
         case "artist":
-            return albums.length ? (albums.length === 1 ? Tr.tr("1 album") : Tr.tr("%1 albums").arg(albums.length)) : "";
+            {
+                const g = (it.metadata?.genres ?? []).slice(0, 2).join(", ");
+                const n = albums.length ? (albums.length === 1 ? Tr.tr("1 album") : Tr.tr("%1 albums").arg(albums.length)) : "";
+                return [g, n].filter(x => x).join(" · ");
+            }
         }
         if (tracks.length)
             parts.push(tracks.length === 1 ? Tr.tr("1 track") : Tr.tr("%1 tracks").arg(tracks.length));
@@ -104,8 +159,8 @@ Item {
         id: list
 
         anchors.fill: parent
-        anchors.leftMargin: Tokens.padding.large
-        anchors.rightMargin: Tokens.padding.large
+        anchors.leftMargin: Math.max(Tokens.padding.large * 2, (root.width - 1000) / 2)
+        anchors.rightMargin: anchors.leftMargin
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: root.shown
@@ -115,22 +170,32 @@ Item {
             width: list.width
             spacing: Tokens.spacing.large
 
+            // The header grows as things load: stay at the top
+            onImplicitHeightChanged: {
+                if (!list.moving && !list.dragging)
+                    list.positionViewAtBeginning();
+            }
+
+            Item {
+                implicitHeight: Tokens.padding.extraLarge
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: Tokens.padding.large
                 spacing: Tokens.spacing.extraLarge
 
                 Artwork {
-                    Layout.preferredWidth: Math.min(260, list.width * 0.3)
+                    Layout.preferredWidth: Math.min(240, list.width * 0.3)
                     Layout.preferredHeight: Layout.preferredWidth
                     item: root.full ?? root.item
                     size: 512
-                    radius: root.isArtist ? width / 2 : Tokens.rounding.extraLarge
+                    radius: root.isArtist ? width / 2 : width * 0.2
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignBottom
+                    Layout.alignment: Qt.AlignVCenter
                     spacing: Tokens.spacing.small
 
                     StyledText {
@@ -144,12 +209,17 @@ Item {
                                 return Tr.tr("PLAYLIST");
                             case "podcast":
                                 return Tr.tr("PODCAST");
+                            case "genre":
+                                return Tr.tr("GENRE");
                             default:
                                 return root.kind.toUpperCase();
                             }
                         }
                         color: Colours.palette.m3primary
-                        font: Tokens.font.label.large
+                        font.family: Tokens.font.label.large.family
+                        font.pointSize: Tokens.font.label.large.pointSize
+                        font.weight: Font.Bold
+                        font.letterSpacing: 1.5
                     }
 
                     StyledText {
@@ -160,7 +230,7 @@ Item {
                         elide: Text.ElideRight
                         font.family: Tokens.font.headline.large.family
                         font.pointSize: Tokens.font.headline.large.pointSize * 1.35
-                        font.weight: Font.Medium
+                        font.weight: Font.Bold
                     }
 
                     StyledText {
@@ -175,42 +245,62 @@ Item {
                         Layout.topMargin: Tokens.spacing.medium
                         spacing: Tokens.spacing.small
 
-                        IconTextButton {
-                            icon: "play_arrow"
-                            text: Tr.tr("Play")
-                            padding: Tokens.padding.medium
-                            horizontalPadding: Tokens.padding.large
-                            onClicked: Music.play(root.item, "replace")
-                        }
+                        StyledRect {
+                            implicitWidth: playRow.implicitWidth + Tokens.padding.extraLarge * 2
+                            implicitHeight: 56
+                            radius: Tokens.rounding.full
+                            color: Colours.palette.m3primary
 
-                        IconTextButton {
-                            type: IconTextButton.Tonal
-                            icon: "shuffle"
-                            text: Tr.tr("Shuffle")
-                            padding: Tokens.padding.medium
-                            horizontalPadding: Tokens.padding.large
-                            onClicked: {
-                                Music.setShuffle(true);
-                                Music.play(root.item, "replace");
+                            StateLayer {
+                                radius: parent.radius
+                                color: Colours.palette.m3onPrimary
+                                onClicked: root.kind === "genre" ? Music.play(root.tracks, "replace") : Music.play(root.item, "replace")
+                            }
+
+                            RowLayout {
+                                id: playRow
+
+                                anchors.centerIn: parent
+                                spacing: Tokens.spacing.small
+
+                                MaterialIcon {
+                                    text: "play_arrow"
+                                    fill: 1
+                                    color: Colours.palette.m3onPrimary
+                                    font: Tokens.font.icon.medium
+                                }
+
+                                StyledText {
+                                    text: Tr.tr("Play")
+                                    color: Colours.palette.m3onPrimary
+                                    font.family: Tokens.font.title.small.family
+                                    font.pointSize: Tokens.font.title.small.pointSize
+                                    font.weight: Font.DemiBold
+                                }
                             }
                         }
 
-                        IconButton {
-                            type: IconButton.Tonal
+                        RoundButton {
+                            icon: "shuffle"
+                            onClicked: {
+                                Music.setShuffle(true);
+                                if (root.kind === "genre")
+                                    Music.play(root.tracks, "replace");
+                                else
+                                    Music.play(root.item, "replace");
+                            }
+                        }
+
+                        RoundButton {
+                            visible: ["track", "artist", "album", "playlist"].includes(root.kind)
                             icon: "radio"
                             onClicked: Music.play(root.item, "replace", true)
                         }
 
-                        IconButton {
-                            type: IconButton.Tonal
-                            icon: "add_to_queue"
-                            onClicked: Music.play(root.item, "add")
-                        }
-
-                        IconButton {
-                            type: IconButton.Tonal
+                        RoundButton {
+                            visible: root.kind !== "genre"
                             icon: "favorite"
-                            label.fill: root.favorite ? 1 : 0
+                            on: root.favorite
                             onClicked: {
                                 const to = !root.favorite;
                                 root.favorite = to;
@@ -219,6 +309,14 @@ Item {
                                         root.favorite = !to;
                                 });
                             }
+                        }
+
+                        IconButton {
+                            id: moreButton
+
+                            type: IconButton.Text
+                            icon: "more_vert"
+                            onClicked: Nav.actions(root.full?.name ?? root.item?.name ?? "", root.moreActions(), moreButton, 0, height)
                         }
                     }
                 }
@@ -280,8 +378,20 @@ Item {
                 items: root.similar
             }
 
+            Repeater {
+                model: root.rows
+
+                Shelf {
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    title: modelData.name ?? ""
+                    items: modelData.items ?? []
+                }
+            }
+
             Item {
-                implicitHeight: Tokens.padding.large
+                implicitHeight: 96
             }
         }
 
@@ -294,5 +404,33 @@ Item {
         anchors.centerIn: parent
         implicitSize: 48
         visible: root.loading && root.tracks.length === 0
+    }
+
+    component RoundButton: StyledRect {
+        id: rb
+
+        property string icon
+        property bool on
+
+        signal clicked
+
+        implicitWidth: 56
+        implicitHeight: 56
+        radius: Tokens.rounding.full
+        color: Colours.palette.m3secondaryContainer
+
+        StateLayer {
+            radius: parent.radius
+            color: Colours.palette.m3onSecondaryContainer
+            onClicked: rb.clicked()
+        }
+
+        MaterialIcon {
+            anchors.centerIn: parent
+            text: rb.icon
+            fill: rb.on ? 1 : 0
+            color: rb.on ? Colours.palette.m3primary : Colours.palette.m3onSecondaryContainer
+            font: Tokens.font.icon.medium
+        }
     }
 }

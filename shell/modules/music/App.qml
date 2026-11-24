@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import M3Shapes
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -9,11 +10,13 @@ import qs.components.controls
 import qs.services
 import qs.modules.music.pages
 
-// The music window's insides: the rail of sections, the page, the player bar
-// along the bottom, and Now Playing rising over them all
+// The music window's insides: a slim rail of sections (with their names when
+// opened from its menu button), the page, the player floating over the foot
+// of it, and Now Playing rising over them all
 Item {
     id: root
 
+    property bool railOpen
     readonly property var sections: [
         {
             key: "home",
@@ -31,11 +34,21 @@ Item {
             label: Tr.tr("Search")
         },
         {
+            key: "queue",
+            icon: "queue_music",
+            label: Tr.tr("Up next")
+        },
+        {
+            key: "airadio",
+            icon: "auto_awesome",
+            label: Tr.tr("AI Radio")
+        },
+        {
             key: "players",
-            icon: "speaker_group",
+            icon: "speaker",
             label: Tr.tr("Players")
         }
-    ]
+    ].filter(s => s.key !== "airadio" || Music.aiAvailable)
 
     focus: true
     Keys.onPressed: event => {
@@ -51,6 +64,11 @@ Item {
         }
     }
 
+    StyledRect {
+        anchors.fill: parent
+        color: Colours.palette.m3surface
+    }
+
     SignIn {
         anchors.fill: parent
         visible: !Music.ready
@@ -58,153 +76,216 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        anchors.margins: Tokens.padding.medium
         visible: Music.ready
-        spacing: Tokens.spacing.medium
+        spacing: 0
 
         // The sections
-        ColumnLayout {
+        StyledRect {
             Layout.fillHeight: true
-            Layout.preferredWidth: 80
-            spacing: Tokens.spacing.medium
+            implicitWidth: root.railOpen ? 200 : 72
+            color: Colours.palette.m3surfaceContainerLow
 
-            IconButton {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: Tokens.padding.small
-                type: IconButton.Tonal
-                icon: "arrow_back"
-                disabled: !Nav.canGoBack && !Nav.nowPlaying
-                onClicked: Nav.back()
+            Behavior on implicitWidth {
+                Anim {
+                    type: Anim.DefaultSpatial
+                }
             }
 
-            Item {
-                implicitHeight: Tokens.spacing.large
-            }
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.topMargin: Tokens.padding.large
+                anchors.bottomMargin: Tokens.padding.large
+                spacing: Tokens.spacing.small
 
-            Repeater {
-                model: root.sections
+                IconButton {
+                    Layout.leftMargin: 12
+                    type: IconButton.Text
+                    icon: root.railOpen ? "menu_open" : "menu"
+                    onClicked: root.railOpen = !root.railOpen
+                }
 
+                // The app: opens Now Playing
                 Item {
-                    id: tab
+                    Layout.leftMargin: 12
+                    Layout.topMargin: Tokens.spacing.small
+                    Layout.bottomMargin: Tokens.spacing.medium
+                    implicitWidth: 48
+                    implicitHeight: 48
 
-                    required property var modelData
-                    readonly property bool active: Nav.section === modelData.key && !Nav.nowPlaying
+                    MaterialShape {
+                        anchors.centerIn: parent
+                        implicitSize: 48
+                        shape: MaterialShape.Cookie9Sided
+                        color: Colours.palette.m3primary
 
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitWidth: 72
-                    implicitHeight: 60
+                        RotationAnimation on rotation {
+                            running: Music.playing
+                            loops: Animation.Infinite
+                            from: 0
+                            to: 360
+                            duration: 20000
+                        }
+                    }
 
-                    StyledRect {
-                        id: pill
+                    MaterialIcon {
+                        anchors.centerIn: parent
+                        text: Music.playing ? "graphic_eq" : "music_note"
+                        color: Colours.palette.m3onPrimary
+                        font: Tokens.font.icon.medium
+                    }
 
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        implicitWidth: tab.active ? 56 : 32
-                        implicitHeight: 32
+                    StateLayer {
                         radius: Tokens.rounding.full
-                        color: tab.active ? Colours.palette.m3secondaryContainer : "transparent"
+                        color: Colours.palette.m3onPrimary
+                        onClicked: Nav.nowPlaying = true
+                    }
+                }
 
-                        StateLayer {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            color: Colours.palette.m3onSecondaryContainer
-                            onClicked: Nav.go(tab.modelData.key)
-                        }
+                Repeater {
+                    model: root.sections
 
-                        MaterialIcon {
-                            anchors.centerIn: parent
-                            text: tab.modelData.icon
-                            fill: tab.active ? 1 : 0
-                            color: tab.active ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurfaceVariant
-                            font: Tokens.font.icon.medium
-                        }
+                    Item {
+                        id: tab
 
-                        Behavior on implicitWidth {
-                            Anim {
-                                type: Anim.FastSpatial
+                        required property var modelData
+                        readonly property bool active: modelData.key === "queue" ? Nav.nowPlaying && Nav.panel === "queue" : Nav.section === modelData.key && !Nav.nowPlaying
+
+                        Layout.fillWidth: true
+                        implicitHeight: 44
+
+                        StyledRect {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitWidth: root.railOpen ? parent.width - 24 : 48
+                            implicitHeight: 40
+                            radius: Tokens.rounding.full
+                            color: tab.active ? Colours.palette.m3secondaryContainer : "transparent"
+
+                            StateLayer {
+                                radius: parent.radius
+                                color: Colours.palette.m3onSecondaryContainer
+                                onClicked: {
+                                    if (tab.modelData.key === "queue")
+                                        Nav.showPanel("queue");
+                                    else
+                                        Nav.go(tab.modelData.key);
+                                }
+                            }
+
+                            MaterialIcon {
+                                id: tabIcon
+
+                                x: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: tab.modelData.icon
+                                fill: tab.active ? 1 : 0
+                                color: tab.active ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurfaceVariant
+                                font: Tokens.font.icon.medium
+                            }
+
+                            StyledText {
+                                anchors.left: tabIcon.right
+                                anchors.leftMargin: Tokens.spacing.medium
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: root.railOpen
+                                text: tab.modelData.label
+                                color: tab.active ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurfaceVariant
+                                font: Tokens.font.label.large
+                            }
+
+                            Behavior on implicitWidth {
+                                Anim {
+                                    type: Anim.DefaultSpatial
+                                }
                             }
                         }
                     }
-
-                    StyledText {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.top: pill.bottom
-                        anchors.topMargin: 4
-                        text: tab.modelData.label
-                        color: tab.active ? Colours.palette.m3onSurface : Colours.palette.m3onSurfaceVariant
-                        font: Tokens.font.label.medium
-                    }
                 }
-            }
 
-            Item {
-                Layout.fillHeight: true
-            }
+                Item {
+                    Layout.fillHeight: true
+                }
 
-            IconButton {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.bottomMargin: Tokens.padding.small
-                type: Nav.section === "settings" ? IconButton.Filled : IconButton.Text
-                icon: "settings"
-                onClicked: Nav.go("settings")
+                IconButton {
+                    Layout.leftMargin: 12
+                    type: Nav.section === "settings" && !Nav.nowPlaying ? IconButton.Tonal : IconButton.Text
+                    icon: "settings"
+                    onClicked: Nav.go("settings")
+                }
             }
         }
 
-        ColumnLayout {
+        // The page
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: Tokens.spacing.medium
+            clip: true
 
-            // The page
-            StyledRect {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                radius: Tokens.rounding.extraLarge
-                color: Colours.tPalette.m3surfaceContainerLow
-                clip: true
+            Loader {
+                id: page
 
-                Loader {
-                    id: page
-
-                    anchors.fill: parent
-                    // A fresh page for each place, so going back reloads it
-                    sourceComponent: {
-                        Nav.stack;
-                        switch (Nav.top.page) {
-                        case "library":
-                            return library;
-                        case "search":
-                            return search;
-                        case "players":
-                            return players;
-                        case "settings":
-                            return settings;
-                        case "detail":
-                            return detail;
-                        default:
-                            return home;
-                        }
-                    }
-                }
-
-                // Now Playing rises over the page
-                NowPlaying {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: parent.height
-                    y: Nav.nowPlaying ? 0 : parent.height
-                    visible: y < parent.height
-
-                    Behavior on y {
-                        Anim {
-                            type: Anim.Emphasized
-                        }
+                anchors.fill: parent
+                // A fresh page for each place, so going back reloads it
+                sourceComponent: {
+                    Nav.stack;
+                    switch (Nav.top.page) {
+                    case "library":
+                        return library;
+                    case "search":
+                        return search;
+                    case "players":
+                        return players;
+                    case "airadio":
+                        return airadio;
+                    case "settings":
+                        return settings;
+                    case "detail":
+                        return detail;
+                    default:
+                        return home;
                     }
                 }
             }
 
+            IconButton {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.margins: Tokens.padding.small
+                visible: Nav.canGoBack && !Nav.nowPlaying
+                type: IconButton.Text
+                icon: "arrow_back"
+                onClicked: Nav.back()
+            }
+
             NowPlayingBar {
-                Layout.fillWidth: true
-                visible: !Nav.nowPlaying || root.height < 600
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: Tokens.padding.large
+                width: Math.min(parent.width - Tokens.padding.large * 2, 520)
+                opacity: Nav.nowPlaying ? 0 : 1
+                enabled: !Nav.nowPlaying
+
+                Behavior on opacity {
+                    Anim {
+                        type: Anim.DefaultEffects
+                    }
+                }
+            }
+
+            // Now Playing rises over the page
+            NowPlaying {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: parent.height
+                y: Nav.nowPlaying ? 0 : parent.height
+                visible: y < parent.height
+
+                Behavior on y {
+                    Anim {
+                        type: Anim.Emphasized
+                    }
+                }
             }
         }
     }
@@ -215,9 +296,23 @@ Item {
         anchors.fill: parent
     }
 
+    Prompt {
+        id: prompt
+
+        anchors.fill: parent
+    }
+
     Connections {
         function onMenuRequested(item: var, x: real, y: real): void {
             menu.open(item, x, y);
+        }
+
+        function onActionsRequested(title: string, actions: var, x: real, y: real): void {
+            menu.openActions(title, actions, x, y);
+        }
+
+        function onAskRequested(title: string, placeholder: string, verb: string, text: string, done: var): void {
+            prompt.open(title, placeholder, verb, text, done);
         }
 
         target: Nav
@@ -245,6 +340,12 @@ Item {
         id: players
 
         PlayersPage {}
+    }
+
+    Component {
+        id: airadio
+
+        AiRadioPage {}
     }
 
     Component {

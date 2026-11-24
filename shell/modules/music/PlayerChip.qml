@@ -14,8 +14,11 @@ import qs.services
 StyledRect {
     id: root
 
+    // Opens its list downwards (from the top of Now Playing)
+    property bool below
+
     implicitWidth: row.implicitWidth + Tokens.padding.medium * 2
-    implicitHeight: 40
+    implicitHeight: 36
     radius: Tokens.rounding.full
     color: Colours.palette.m3secondaryContainer
 
@@ -32,13 +35,13 @@ StyledRect {
         spacing: Tokens.spacing.small
 
         MaterialIcon {
-            text: Music.playerId && Music.playerId === Music.speaker.playerId ? "computer" : "speaker"
+            text: Music.playerId && Music.playerId === Music.ownPlayerId ? "computer" : "speaker"
             fill: 1
             color: Colours.palette.m3onSecondaryContainer
         }
 
         StyledText {
-            Layout.maximumWidth: 180
+            Layout.maximumWidth: 220
             text: Music.player?.display_name ?? Music.player?.name ?? Tr.tr("No player")
             elide: Text.ElideRight
             color: Colours.palette.m3onSecondaryContainer
@@ -46,7 +49,7 @@ StyledRect {
         }
 
         MaterialIcon {
-            text: "unfold_more"
+            text: "expand_more"
             color: Colours.palette.m3onSecondaryContainer
         }
     }
@@ -57,8 +60,8 @@ StyledRect {
         // A popup isn't under the window's items: it needs the screen for its sizes
         Config.screen: root.Config.screen
         Tokens.screen: root.Tokens.screen
-        y: -height - Tokens.spacing.small
-        x: Math.min(0, root.width - width)
+        y: root.below ? root.height + Tokens.spacing.small : -height - Tokens.spacing.small
+        x: root.below ? 0 : Math.min(0, root.width - width)
         width: 320
         padding: Tokens.padding.small
         modal: false
@@ -120,7 +123,7 @@ StyledRect {
                         spacing: Tokens.spacing.medium
 
                         MaterialIcon {
-                            text: option.modelData.player_id === Music.speaker.playerId ? "computer" : option.modelData.playback_state === "playing" ? "graphic_eq" : "speaker"
+                            text: option.modelData.player_id === Music.ownPlayerId ? "computer" : option.modelData.playback_state === "playing" ? "graphic_eq" : "speaker"
                             color: option.current ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
                         }
 

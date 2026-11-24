@@ -14,21 +14,43 @@ import qs.modules.music
 StyledFlickable {
     id: root
 
-    contentHeight: column.implicitHeight + Tokens.padding.large * 2
+    contentHeight: column.implicitHeight + 160
     flickableDirection: Flickable.VerticalFlick
 
     ColumnLayout {
         id: column
 
-        x: Tokens.padding.large
-        y: Tokens.padding.large
-        width: Math.min(720, root.width - Tokens.padding.large * 2)
+        x: Math.max(Tokens.padding.large * 2, (root.width - 760) / 2)
+        y: Tokens.padding.extraLarge * 2
+        width: Math.min(760, root.width - Tokens.padding.large * 4)
         spacing: Tokens.spacing.large
 
         StyledText {
-            Layout.leftMargin: Tokens.padding.small
             text: Tr.tr("Settings")
-            font: Tokens.font.headline.large
+            font.family: Tokens.font.headline.large.family
+            font.pointSize: Tokens.font.headline.large.pointSize * 1.6
+            font.weight: Font.Bold
+        }
+
+        Section {
+            title: Tr.tr("Look")
+            icon: "palette"
+
+            RowLayout {
+                Layout.fillWidth: true
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: Tr.tr("Wavy progress bar while playing")
+                    wrapMode: Text.Wrap
+                    color: Colours.palette.m3onSurfaceVariant
+                }
+
+                StyledSwitch {
+                    checked: Prefs.wavy
+                    onToggled: Prefs.set("wavy", checked)
+                }
+            }
         }
 
         Section {
@@ -148,6 +170,66 @@ StyledFlickable {
                     padding: Tokens.padding.small
                     horizontalPadding: Tokens.padding.medium
                     onClicked: Qt.openUrlExternally(Music.serverUrl)
+                }
+            }
+        }
+
+        Section {
+            title: Tr.tr("Server admin")
+            icon: "admin_panel_settings"
+
+            StyledText {
+                Layout.fillWidth: true
+                text: Tr.tr("What this window doesn't do itself opens in Music Assistant's web app.")
+                wrapMode: Text.Wrap
+                color: Colours.palette.m3onSurfaceVariant
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: Tokens.spacing.small
+
+                Repeater {
+                    model: [
+                        {
+                            text: Tr.tr("Settings"),
+                            route: "settings"
+                        },
+                        {
+                            text: Tr.tr("Providers"),
+                            route: "settings/providers"
+                        },
+                        {
+                            text: Tr.tr("Players"),
+                            route: "settings/players"
+                        },
+                        {
+                            text: Tr.tr("Users"),
+                            route: "settings/users"
+                        },
+                        {
+                            text: Tr.tr("Statistics"),
+                            route: "settings/statistics"
+                        },
+                        {
+                            text: Tr.tr("Party mode"),
+                            route: "party"
+                        },
+                        {
+                            text: Tr.tr("AI Radio"),
+                            route: "ai-radio"
+                        }
+                    ]
+
+                    TextButton {
+                        required property var modelData
+
+                        type: TextButton.Tonal
+                        text: modelData.text
+                        padding: Tokens.padding.small
+                        horizontalPadding: Tokens.padding.medium
+                        onClicked: Music.webApp(modelData.route)
+                    }
                 }
             }
         }

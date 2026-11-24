@@ -57,7 +57,19 @@ pub fn start(hub: Arc<Hub>, ma: Ma) {
 fn view(hub: &Hub) -> Option<View> {
     let s = hub.lock();
     let focus = s.settings["focus"].as_str().unwrap_or("");
-    let speaker = s.speaker["playerId"].as_str().unwrap_or("");
+    let sendspin = s.speaker["playerId"].as_str().unwrap_or("");
+    // Music Assistant shows the Sendspin player through another that plays on it
+    let speaker = s
+        .players
+        .values()
+        .find(|p| {
+            p["hide_in_ui"].as_bool() != Some(true)
+                && p["output_protocols"]
+                    .as_array()
+                    .is_some_and(|o| o.iter().any(|o| o["output_protocol_id"] == sendspin))
+        })
+        .and_then(|p| p["player_id"].as_str())
+        .unwrap_or(sendspin);
     let has_media =
         |p: &&Value| p["current_media"].is_object() && p["available"].as_bool() != Some(false);
     let playing = |p: &&Value| p["playback_state"] == "playing";

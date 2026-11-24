@@ -2,62 +2,137 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import qs.components
-import qs.components.controls
 import qs.services
 
-// Shuffle, previous, play or pause, next, repeat
+// Shuffle at one end and repeat at the other; between them previous, play or
+// pause, and next, joined as one group with play or pause the big one
 RowLayout {
     id: root
 
-    property bool large
+    // Size of the play button's height
+    property real size: 72
 
-    spacing: large ? Tokens.spacing.large : Tokens.spacing.small
+    spacing: Tokens.spacing.small
 
-    IconButton {
-        type: IconButton.Text
+    Round {
         icon: "shuffle"
-        isToggle: true
-        checked: !!Music.queue?.shuffle_enabled
-        disabled: !Music.queue
+        on: !!Music.queue?.shuffle_enabled
         onClicked: Music.setShuffle(!Music.queue?.shuffle_enabled)
     }
 
-    IconButton {
-        type: IconButton.Text
-        icon: "skip_previous"
-        label.fill: 1
-        font: root.large ? Tokens.font.icon.large : Tokens.font.icon.medium
-        disabled: !Music.player
-        onClicked: Music.previous()
+    Item {
+        Layout.fillWidth: true
     }
 
-    IconButton {
-        type: IconButton.Filled
-        icon: Music.playing ? "pause" : "play_arrow"
-        label.fill: 1
-        isRound: !Music.playing
-        font: root.large ? Tokens.font.icon.extraLarge : Tokens.font.icon.large
-        padding: root.large ? Tokens.padding.large : Tokens.padding.small
-        horizontalPadding: root.large ? Tokens.padding.extraLarge : Tokens.padding.medium
-        disabled: !Music.player
-        onClicked: Music.playPause()
+    RowLayout {
+        spacing: 3
+
+        Joined {
+            icon: "skip_previous"
+            leftEnd: true
+            onClicked: Music.previous()
+        }
+
+        StyledRect {
+            implicitWidth: root.size * 1.55
+            implicitHeight: root.size
+            radius: Music.playing ? height / 2 : Tokens.rounding.large
+            color: Colours.palette.m3primary
+            opacity: Music.player ? 1 : 0.5
+
+            StateLayer {
+                radius: parent.radius
+                color: Colours.palette.m3onPrimary
+                onClicked: Music.playPause()
+            }
+
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: Music.playing ? "pause" : "play_arrow"
+                fill: 1
+                color: Colours.palette.m3onPrimary
+                font: Tokens.font.icon.size(root.size * 0.48).build()
+            }
+
+            Behavior on radius {
+                Anim {
+                    type: Anim.FastSpatial
+                }
+            }
+        }
+
+        Joined {
+            icon: "skip_next"
+            onClicked: Music.next()
+        }
     }
 
-    IconButton {
-        type: IconButton.Text
-        icon: "skip_next"
-        label.fill: 1
-        font: root.large ? Tokens.font.icon.large : Tokens.font.icon.medium
-        disabled: !Music.player
-        onClicked: Music.next()
+    Item {
+        Layout.fillWidth: true
     }
 
-    IconButton {
-        type: IconButton.Text
+    Round {
         icon: Music.queue?.repeat_mode === "one" ? "repeat_one" : "repeat"
-        isToggle: true
-        checked: (Music.queue?.repeat_mode ?? "off") !== "off"
-        disabled: !Music.queue
+        on: (Music.queue?.repeat_mode ?? "off") !== "off"
         onClicked: Music.cycleRepeat()
+    }
+
+    component Round: StyledRect {
+        id: round
+
+        property string icon
+        property bool on
+
+        signal clicked
+
+        implicitWidth: root.size * 0.55
+        implicitHeight: implicitWidth
+        radius: Tokens.rounding.full
+        color: on ? Colours.palette.m3secondaryContainer : Qt.alpha(Colours.palette.m3onSurface, 0.06)
+
+        StateLayer {
+            radius: parent.radius
+            color: Colours.palette.m3onSurface
+            onClicked: round.clicked()
+        }
+
+        MaterialIcon {
+            anchors.centerIn: parent
+            text: round.icon
+            color: round.on ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurfaceVariant
+            font: Tokens.font.icon.size(root.size * 0.3).build()
+        }
+    }
+
+    component Joined: StyledRect {
+        id: joined
+
+        property string icon
+        property bool leftEnd
+
+        signal clicked
+
+        implicitWidth: root.size * 0.75
+        implicitHeight: root.size * 0.75
+        topLeftRadius: leftEnd ? height / 2 : Tokens.rounding.small
+        bottomLeftRadius: leftEnd ? height / 2 : Tokens.rounding.small
+        topRightRadius: leftEnd ? Tokens.rounding.small : height / 2
+        bottomRightRadius: leftEnd ? Tokens.rounding.small : height / 2
+        color: Colours.palette.m3secondaryContainer
+        opacity: Music.player ? 1 : 0.5
+
+        StateLayer {
+            radius: Tokens.rounding.small
+            color: Colours.palette.m3onSecondaryContainer
+            onClicked: joined.clicked()
+        }
+
+        MaterialIcon {
+            anchors.centerIn: parent
+            text: joined.icon
+            fill: 1
+            color: Colours.palette.m3onSecondaryContainer
+            font: Tokens.font.icon.size(root.size * 0.36).build()
+        }
     }
 }
