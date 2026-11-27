@@ -8,6 +8,7 @@ import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
+import qs.utils
 import qs.modules.nexus.common
 
 // Home Assistant instances, as many as you have: each with its URL and a
@@ -164,6 +165,69 @@ PageBase {
                     onClicked: HomeAssistant.removeInstance(instance.modelData.id)
                 }
             }
+        }
+
+        // This computer's CPU, GPU, memory and disks as a device in one instance
+        SectionHeader {
+            visible: HomeAssistant.instances.length > 0
+            text: Tr.tr("This computer")
+        }
+
+        ToggleRow {
+            visible: HomeAssistant.instances.length > 0
+            first: true
+            last: !HaDevice.config.enabled
+            text: Tr.tr("Share its sensors")
+            subtext: Tr.tr("CPU and GPU load and temperature, GPU power, memory and disk space, as a device in Home Assistant (through its Mobile App integration)")
+            checked: !!HaDevice.config.enabled
+            onToggled: HomeAssistant.setDevice({
+                enabled: checked,
+                instance: HaDevice.instanceId
+            })
+        }
+
+        SelectRow {
+            visible: !!HaDevice.config.enabled && HomeAssistant.instances.length > 1
+            label: Tr.tr("Instance")
+            subtext: Tr.tr("Where the device goes; it stays in the one before until you delete it there")
+            menuItems: deviceInstances.instances
+            active: deviceInstances.instances.find(i => i.value === HaDevice.instanceId) ?? null
+            onSelected: item => HomeAssistant.setDevice({
+                    instance: item.value
+                })
+
+            Variants {
+                id: deviceInstances
+
+                model: HomeAssistant.instances
+
+                MenuItem {
+                    required property var modelData
+
+                    text: modelData.name
+                    value: modelData.id
+                }
+            }
+        }
+
+        TextFieldRow {
+            visible: !!HaDevice.config.enabled
+            label: Tr.tr("Device name")
+            placeholderText: SysInfo.hostname
+            value: HaDevice.config.name ?? ""
+            onEditingFinished: value => HomeAssistant.setDevice({
+                    name: value.trim()
+                })
+        }
+
+        InfoRow {
+            visible: !!HaDevice.config.enabled
+            last: true
+            icon: HaDevice.error ? "error" : HaDevice.lastSent > 0 ? "check_circle" : "schedule"
+            iconColour: HaDevice.error ? Colours.palette.m3error : HaDevice.lastSent > 0 ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+            label: HaDevice.error || (HaDevice.lastSent > 0 ? Tr.tr("%1 sensors, every %2 s").arg(HaDevice.sensorCount).arg(HaDevice.interval) : HaDevice.online ? Tr.tr("Registering…") : Tr.tr("Waiting for the connection"))
+            subtext: Tr.tr("To remove the device, turn this off and delete it in Home Assistant")
+            value: ""
         }
 
         // Surface Dial modes: an entity's level, turned by the dial

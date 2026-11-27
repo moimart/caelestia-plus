@@ -15,11 +15,14 @@ import qs.utils
 // The instances are in ~/.config/caelestia/home-assistant.json:
 //   { "instances": [{ "id", "name", "url", "tokenFile" }],
 //     "shortcuts": [{ "id", "instance", "entity", "name", "icon" }],
-//     "dialControls": [{ "id", "instance", "entity", "name", "step" }] }
+//     "dialControls": [{ "id", "instance", "entity", "name", "step" }],
+//     "device": { "enabled", "instance", "name" } }
 // (shortcuts are buttons for the right bar: they act like tapping the entity;
 // dial controls are Surface Dial modes that turn an entity's level, see
 // services/SurfaceDial.qml)
 // Tokens stay in their files (chmod 600); only the bridge reads them.
+// "device" is this computer as a device in one instance, with its CPU, GPU,
+// memory and disks as sensors (services/HaDevice.qml).
 // Settings → Home Assistant edits the instances, Panels → Right bar the shortcuts.
 Singleton {
     id: root
@@ -35,6 +38,8 @@ Singleton {
     // [{ id, instance, entity, name, step }]: Surface Dial modes (step 0: the
     // entity's own, see SurfaceDial.haControl)
     property var dialControls: []
+    // { enabled, instance, name }: this computer's sensors in an instance
+    property var device: ({})
     property bool loaded
     // Only when home-assistant.json doesn't exist yet: carry lock-ha.json over
     property bool migrate
@@ -154,8 +159,14 @@ Singleton {
         configFile.setText(JSON.stringify({
             instances: instances,
             shortcuts: shortcuts,
-            dialControls: dialControls
+            dialControls: dialControls,
+            device: device
         }, null, 4) + "\n");
+    }
+
+    function setDevice(changes: var): void {
+        device = Object.assign({}, device, changes);
+        writeConfig();
     }
 
     // A right bar button for an entity; its id, to put on the bar
@@ -342,6 +353,7 @@ Singleton {
                 root.instances = data.instances ?? [];
                 root.shortcuts = data.shortcuts ?? [];
                 root.dialControls = data.dialControls ?? [];
+                root.device = data.device ?? {};
             } catch (e) {
                 console.warn(`HomeAssistant: bad home-assistant.json: ${e}`);
             }

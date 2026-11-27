@@ -3,6 +3,7 @@
 #include <qdir.h>
 #include <qdiriterator.h>
 #include <qfile.h>
+#include <qfileinfo.h>
 #include <qregularexpression.h>
 
 #include "config/rootnodes.hpp"
@@ -28,6 +29,26 @@ QStringList gpuBusyFiles() {
         const QString busy = path + u"/device/gpu_busy_percent"_s;
         if (QFile::exists(busy)) {
             files << busy;
+        }
+    }
+    return files;
+}
+
+// The cards' hwmon power readings, in µW: what the driver averages, else the
+// instant one (amdgpu has either, depending on the generation; i915/xe rarely)
+QStringList gpuPowerFiles(const QStringList& busyFiles) {
+    QStringList files;
+    for (const QString& busy : busyFiles) {
+        QDirIterator it(QFileInfo(busy).path() + u"/hwmon"_s, QDir::Dirs | QDir::NoDotAndDotDot);
+        while (it.hasNext()) {
+            const QString dir = it.next();
+            for (const auto* name : { "power1_average", "power1_input" }) {
+                const QString file = dir + u'/' + QString::fromLatin1(name);
+                if (QFile::exists(file)) {
+                    files << file;
+                    break;
+                }
+            }
         }
     }
     return files;
@@ -142,6 +163,7 @@ constexpr int k_firstGenericSource = 1;
 Gpu::Gpu(QObject* parent)
     : TickingService(parent) {
     m_busyFiles = gpuBusyFiles();
+    m_powerFiles = gpuPowerFiles(m_busyFiles);
 
     const auto* svc = caelestia::config::ConfigSingleton::instance()->services();
     m_userType = svc->gpuType();
@@ -177,6 +199,17 @@ qreal Gpu::temperature() const {
     return m_temperature;
 }
 
+qreal Gpu::power() const {
+    return m_power;
+}
+
+void Gpu::setPower(qreal value) {
+    if (std::abs(value - m_power) > 0.05) {
+        m_power = value;
+        emit powerChanged();
+    }
+}
+
 void Gpu::setType(GpuType value) {
     if (value == m_type) {
         return;
@@ -208,6 +241,7 @@ void Gpu::tick() {
     if (m_type == GpuType::Generic) {
         readGenericUsage();
         readGpuTemperature();
+        readGenericPower();
     } else if (m_type == GpuType::Nvidia) {
         startNvidiaUsage();
     } else {
@@ -336,7 +370,7 @@ void Gpu::startNvidiaUsage() {
     m_nvidiaQuerying = true;
     const int generation = m_generation;
     runProcess(u"nvidia-smi"_s,
-        { u"--query-gpu=utilization.gpu,temperature.gpu"_s, u"--format=csv,noheader,nounits"_s },
+        { u"--query-gpu=utilization.gpu,temperature.gpu,power.draw"_s, u"--format=csv,noheader,nounits"_s },
         [this, generation](const QByteArray& out) {
             m_nvidiaQuerying = false;
 
@@ -361,6 +395,10 @@ void Gpu::startNvidiaUsage() {
                 m_temperature = temp;
                 emit temperatureChanged();
             }
+            // "[N/A]" on cards that don't report it
+            bool ok3 = false;
+            const qreal watts = parts.size() > 2 ? parts.at(2).trimmed().toDouble(&ok3) : 0.0;
+            setPower(ok3 ? watts : 0.0);
         });
 }
 
@@ -373,7 +411,24 @@ void Gpu::readGpuTemperature() {
     }
 }
 
+void Gpu::readGenericPower() {
+    qreal sum = 0.0;
+    for (const QString& path : std::as_const(m_powerFiles)) {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            continue;
+        }
+        bool ok = false;
+        const qreal microwatts = f.readAll().trimmed().toDouble(&ok);
+        if (ok) {
+            sum += microwatts / 1e6;
+        }
+    }
+    setPower(sum);
+}
+
 void Gpu::resetUsage() {
+    setPower(0.0);
     if (std::abs(m_percentage) > 0.0001) {
         m_percentage = 0.0;
         emit percentageChanged();

@@ -36,6 +36,7 @@ ShellRoot {
         LockLayout;
         SystemUpdates;
         HostSensors;
+        HaDevice;
         ChromeTheme;
         BluetoothScan;
         SurfaceDial;
