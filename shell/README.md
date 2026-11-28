@@ -29,6 +29,7 @@ developed and kept in sync is in [FORK.md](FORK.md).
 - [Lock screen](#lock-screen)
 - [The daruma](#the-daruma)
 - [Power](#power)
+- [This computer in Home Assistant](#this-computer-in-home-assistant)
 - [Settings](#settings)
 - [Control from scripts and agents](#control-from-scripts-and-agents)
 - [Shortcuts](#shortcuts)
@@ -344,6 +345,18 @@ computer sleeps (or never), and what holds those off. It also shows what
 outside the shell could put the computer to sleep: logind's idle action,
 hypridle's config, other power managers. Keep awake holds off the shell's own
 steps and logind's idle sleep.
+
+## This computer in Home Assistant
+
+Settings → Home Assistant → This computer puts the computer in Home Assistant
+as a device, with its CPU load and temperature, GPU load, temperature and
+power draw, memory and each disk's space as sensors, updated every 30 seconds.
+It goes to the instance you choose, or the only one. It registers through Home
+Assistant's Mobile App integration, as the official companion apps do, so
+nothing needs installing there (it's part of `default_config`). In a virtual
+machine the CPU temperature is the host's (see host sensors in Settings →
+Services). To remove the device, turn it off here and delete it in Home
+Assistant.
 
 ## Settings
 
