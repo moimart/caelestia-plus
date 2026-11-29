@@ -13,8 +13,17 @@ Singleton {
     id: root
 
     readonly property list<MprisPlayer> list: Mpris.players.values
-    readonly property MprisPlayer active: props.manualActive ?? list.find(p => getIdentity(p) === GlobalConfig.services.defaultPlayer) ?? list[0] ?? null
+    // The one picked by hand, else the one that last started playing (so a
+    // pause doesn't hand the controls to an idle browser tab), else what's
+    // playing, else the default player, else the first. A player starting to
+    // play takes over from a hand-picked one.
+    readonly property MprisPlayer active: {
+        const there = p => p && list.includes(p) ? p : null;
+        const isDefault = p => getIdentity(p) === GlobalConfig.services.defaultPlayer;
+        return there(props.manualActive) ?? there(lastPlaying) ?? list.find(p => p.isPlaying) ?? list.find(isDefault) ?? list[0] ?? null;
+    }
     property alias manualActive: props.manualActive
+    property MprisPlayer lastPlaying
 
     // Dedup key for progressive metadata (e.g. mpv-mpris/yt-dlp player fills title then artist later).
     property string lastNowPlayingKey: ""
@@ -81,6 +90,23 @@ Singleton {
         }
 
         target: root.active
+    }
+
+    Instantiator {
+        model: root.list
+
+        Connections {
+            required property MprisPlayer modelData
+
+            function onIsPlayingChanged(): void {
+                if (modelData.isPlaying) {
+                    root.lastPlaying = modelData;
+                    root.manualActive = null;
+                }
+            }
+
+            target: modelData
+        }
     }
 
     PersistentProperties {
