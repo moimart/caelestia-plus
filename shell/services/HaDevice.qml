@@ -164,6 +164,14 @@ Singleton {
                 unit: "%",
                 icon: Audio.muted ? "mdi:volume-off" : "mdi:volume-high"
             });
+        if (Audio.sink)
+            out.push({
+                key: "mute",
+                name: Tr.tr("Mute"),
+                value: Audio.muted,
+                switch: true,
+                icon: Audio.muted ? "mdi:volume-off" : "mdi:volume-high"
+            });
         if (brightnessMonitors.length > 0)
             out.push({
                 key: "brightness",
@@ -238,6 +246,11 @@ Singleton {
             const o = sinkOptions().find(o => o.name === value);
             if (o)
                 Audio.setAudioSink(o.node);
+            return;
+        }
+        if (key === "mute") {
+            if (Audio.sink?.audio)
+                Audio.sink.audio.muted = !!value;
             return;
         }
         const v = Math.max(0, Math.min(100, Number(value))) / 100;

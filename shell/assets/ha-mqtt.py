@@ -14,7 +14,8 @@ lines with the shell:
     {"op": "update", "sensors"?: [{key, name, state, unit?, device_class?,
                                    icon?, attributes?}],
                      "controls"?: [{key, name, value, min, max, step, unit?, icon?}
-                                   or {key, name, value, options, icon?} for a list]}
+                                   or {key, name, value, options, icon?} for a list,
+                                   or {key, name, value: bool, switch: true, icon?}]}
                                             the values now; a list left out
                                             stays as it was
     {"op": "screens", "enabled": bool, "interval": seconds,
@@ -23,7 +24,7 @@ lines with the shell:
                                             screenshot (JPEG) every interval
   out (stdout):
     {"type": "status", "connected": bool, "error"?: str}
-    {"type": "set", "key": str, "value": number or str (a list's option)}
+    {"type": "set", "key": str, "value": number, str (a list's option) or bool}
                                             Home Assistant set a control
 
 Entities are named after the device, so "CPU load" on "cachyos" is
@@ -137,6 +138,14 @@ def components() -> dict:
             c["json_attributes_topic"] = f"{b}/attributes/{s['key']}"
         out[s["key"]] = c
     for k in controls:
+        if k.get("switch"):
+            c = {"p": "switch", "name": k["name"], "unique_id": f"{node}_{k['key']}",
+                 "value_template": f"{{{{ 'ON' if value_json.{k['key']} else 'OFF' }}}}",
+                 "command_topic": f"{b}/set/{k['key']}"}
+            if k.get("icon"):
+                c["icon"] = k["icon"]
+            out[k["key"]] = c
+            continue
         if "options" in k:
             c = {"p": "select", "name": k["name"], "unique_id": f"{node}_{k['key']}",
                  "value_template": f"{{{{ value_json.{k['key']} }}}}", "command_topic": f"{b}/set/{k['key']}",
@@ -308,7 +317,9 @@ async def session() -> None:
                         await w.drain()
                 elif topic.startswith(f"{base()}/set/"):
                     key = topic.rsplit("/", 1)[1]
-                    if any(k["key"] == key and "options" in k for k in controls):
+                    if any(k["key"] == key and k.get("switch") for k in controls):
+                        emit({"type": "set", "key": key, "value": text.upper() == "ON"})
+                    elif any(k["key"] == key and "options" in k for k in controls):
                         emit({"type": "set", "key": key, "value": text})
                     else:
                         try:

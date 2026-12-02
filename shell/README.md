@@ -351,7 +351,8 @@ steps and logind's idle sleep.
 Settings → Home Assistant → This computer puts the computer in Home Assistant
 as a device. Its CPU load and temperature, GPU load, temperature and power
 draw, memory and each disk's space are sensors, updated every 30 seconds; its
-volume and screen brightness are sliders and its audio output a list you can
+volume and screen brightness are sliders, mute a switch and its audio output a
+list you can
 change from Home Assistant, and they follow the computer at once. It goes to the instance you choose, or the
 only one, through Home Assistant's MQTT integration: give it the broker's
 username and password (a Home Assistant user works with the Mosquitto add-on).
