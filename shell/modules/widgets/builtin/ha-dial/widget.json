@@ -1,0 +1,55 @@
+{
+    "id": "ha-dial",
+    "name": "Home Assistant dial",
+    "description": "A thermostat's target temperature or a speaker's volume from Home Assistant: drag the ring, scroll, or tap − and +",
+    "icon": "thermostat",
+    "author": "moimart",
+    "version": "1.0",
+    "main": "HaDial.qml",
+    "defaultSize": [
+        220,
+        250
+    ],
+    "minSize": [
+        140,
+        160
+    ],
+    "keepAspect": true,
+    "settings": [
+        {
+            "key": "instance",
+            "type": "haInstance",
+            "label": "Home Assistant"
+        },
+        {
+            "key": "entity",
+            "type": "haEntity",
+            "label": "Entity",
+            "domains": [
+                "climate",
+                "media_player"
+            ]
+        },
+        {
+            "key": "name",
+            "type": "string",
+            "label": "Name",
+            "placeholder": "From Home Assistant"
+        },
+        {
+            "key": "background",
+            "type": "bool",
+            "label": "Background",
+            "default": true
+        },
+        {
+            "key": "backgroundOpacity",
+            "type": "number",
+            "label": "Background opacity (%)",
+            "min": 10,
+            "max": 100,
+            "step": 5,
+            "default": 85
+        }
+    ]
+}
