@@ -359,7 +359,9 @@ The broker is taken to be on Home Assistant's host, port 1883, unless you name
 another. Nothing needs installing on either side. Entities are named after the
 device, as `sensor.<name>_cpu_load` and `number.<name>_volume`, and show
 unavailable while the computer is off. Brightness turns the monitors the shell
-is on that can be set. In a virtual machine the CPU temperature is the host's
+is on that can be set. Screenshots (off unless you turn them on) make
+each screen a camera, `camera.<name>_screen_<output>`, with a new picture every
+60 seconds or what you set. In a virtual machine the CPU temperature is the host's
 (see host sensors in Settings → Services). To remove the device, turn it off
 here and delete it in Home Assistant.
 

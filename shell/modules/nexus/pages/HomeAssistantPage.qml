@@ -275,6 +275,29 @@ PageBase {
             }
         }
 
+        ToggleRow {
+            visible: !!HaDevice.config.enabled
+            text: Tr.tr("Screenshots")
+            subtext: Tr.tr("Each screen as a camera in Home Assistant, a new picture every so often. Anyone who can see the device there sees your screens")
+            checked: !!HaDevice.screenshots.enabled
+            onToggled: HaDevice.setScreenshots({
+                enabled: checked
+            })
+        }
+
+        StepperRow {
+            visible: !!HaDevice.config.enabled && !!HaDevice.screenshots.enabled
+            label: Tr.tr("Every")
+            subtext: Tr.tr("Seconds between screenshots")
+            value: HaDevice.screenshotInterval
+            from: 10
+            to: 3600
+            stepSize: 10
+            onMoved: v => HaDevice.setScreenshots({
+                    interval: v
+                })
+        }
+
         InfoRow {
             visible: !!HaDevice.config.enabled
             last: true

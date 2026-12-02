@@ -16,6 +16,10 @@ lines with the shell:
                      "controls"?: [{key, name, value, min, max, step, unit?, icon?}]}
                                             the values now; a list left out
                                             stays as it was
+    {"op": "screens", "enabled": bool, "interval": seconds,
+     "outputs": [{key, name, output, scale}]}
+                                            each screen as a camera, a grim
+                                            screenshot (JPEG) every interval
   out (stdout):
     {"type": "status", "connected": bool, "error"?: str}
     {"type": "set", "key": str, "value": number}
@@ -40,11 +44,13 @@ DISCOVERY = "homeassistant"
 config: dict = {}
 sensors: list = []
 controls: list = []
+screens: dict = {}
 # What the broker has: the components and attributes published
 published: dict = {}
 writer = None
 wake = None  # set when connect asks for a new connection
 dirty = None  # set when there's something to publish
+reshoot = None  # set when the screens' settings change
 
 
 def emit(obj) -> None:
@@ -137,6 +143,10 @@ def components() -> dict:
             if k.get(key):
                 c[field] = k[key]
         out[k["key"]] = c
+    if screens.get("enabled"):
+        for o in screens.get("outputs") or []:
+            out[o["key"]] = {"p": "camera", "name": o["name"], "unique_id": f"{node}_{o['key']}",
+                             "topic": f"{b}/screen/{o['key']}", "icon": "mdi:monitor-screenshot"}
     return out
 
 
@@ -171,6 +181,44 @@ def publish_state(force: bool) -> None:
         if a and (force or attrs.get(s["key"]) != a):
             publish(f"{base()}/attributes/{s['key']}", a)
             attrs[s["key"]] = a
+
+
+async def screenshot(o: dict) -> bytes:
+    proc = await asyncio.create_subprocess_exec(
+        "grim", "-o", o["output"], "-t", "jpeg", "-q", "80", "-s", str(o.get("scale") or 1), "-",
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    data, _ = await proc.communicate()
+    return data if proc.returncode == 0 else b""
+
+
+async def shoot_forever(w) -> None:
+    """Every screen, every interval, while they're on."""
+    # Pictures a session before may have left: cleared unless shot again
+    shot = {f"{base()}/screen/{o['key']}" for o in screens.get("outputs") or []}
+    while True:
+        reshoot.clear()
+        topics = set()
+        if screens.get("enabled"):
+            for o in screens.get("outputs") or []:
+                topic = f"{base()}/screen/{o['key']}"
+                topics.add(topic)
+                try:
+                    data = await screenshot(o)
+                except OSError:
+                    data = b""  # no grim
+                if data:
+                    publish(topic, data)
+                    shot.add(topic)
+                    await w.drain()
+        # Turned off, or a screen gone: its last picture leaves the broker
+        for topic in shot - topics:
+            publish(topic, b"")
+            shot.discard(topic)
+        await w.drain()
+        try:
+            await asyncio.wait_for(reshoot.wait(), max(10, screens.get("interval") or 60) if screens.get("enabled") else None)
+        except asyncio.TimeoutError:
+            pass
 
 
 def publish_all(force: bool) -> None:
@@ -255,7 +303,7 @@ async def session() -> None:
                     except ValueError:
                         pass
 
-        tasks = [asyncio.create_task(t) for t in (pings(), flushes(), reads(), wake.wait())]
+        tasks = [asyncio.create_task(t) for t in (pings(), flushes(), reads(), shoot_forever(w), wake.wait())]
         done, rest = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for t in rest:
             t.cancel()
@@ -317,6 +365,11 @@ async def read_stdin() -> None:
             if "controls" in cmd:
                 controls = cmd["controls"] or []
             dirty.set()
+        elif cmd.get("op") == "screens":
+            screens.clear()
+            screens.update(cmd)
+            dirty.set()
+            reshoot.set()
     # The shell went away: offline now, not when the broker notices
     if writer is not None:
         publish(f"{base()}/availability", "offline")
@@ -329,8 +382,8 @@ async def read_stdin() -> None:
 
 
 async def main() -> None:
-    global wake, dirty
-    wake, dirty = asyncio.Event(), asyncio.Event()
+    global wake, dirty, reshoot
+    wake, dirty, reshoot = asyncio.Event(), asyncio.Event(), asyncio.Event()
     await asyncio.gather(read_stdin(), connect_forever())
 
 

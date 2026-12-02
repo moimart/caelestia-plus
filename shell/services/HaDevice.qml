@@ -14,8 +14,11 @@ import qs.utils
 // through Home Assistant's MQTT integration (assets/ha-mqtt.py), so it needs
 // the broker's login, usually the Mosquitto add-on's.
 //
+// Each screen can be a camera too, a screenshot every so often (off unless
+// turned on).
+//
 // In home-assistant.json's "device": { enabled, instance, name, interval,
-// mqtt: { host, port, tls, username } }. The instance is the one chosen, else
+// mqtt: { host, port, tls, username }, screenshots: { enabled, interval } }. The instance is the one chosen, else
 // the first (the only one, usually); the broker is on its host unless "host"
 // says otherwise. The password is kept in ~/.config/caelestia/ha/<instance>.mqtt.
 // Settings → Home Assistant.
@@ -34,6 +37,15 @@ Singleton {
     readonly property string passwordFile: `${HomeAssistant.tokenDir}/${instanceId}.mqtt`
     readonly property string name: config.name || SysInfo.hostname || "Caelestia"
     readonly property int interval: Math.max(10, config.interval ?? 30)
+    readonly property var screenshots: config.screenshots ?? ({})
+    readonly property int screenshotInterval: Math.max(10, screenshots.interval ?? 60)
+    // Every screen, as a camera: at most 1920 pixels wide
+    readonly property var outputs: Quickshell.screens.map(s => ({
+                key: `screen_${s.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+                name: Tr.tr("Screen %1").arg(s.name),
+                output: s.name,
+                scale: Math.min(1, round(1920 / Math.max(1, s.width), 3))
+            }))
 
     property bool online
     property string error
@@ -158,6 +170,21 @@ Singleton {
         });
     }
 
+    function sendScreens(): void {
+        proc.send({
+            op: "screens",
+            enabled: !!screenshots.enabled,
+            interval: screenshotInterval,
+            outputs: outputs
+        });
+    }
+
+    function setScreenshots(changes: var): void {
+        HomeAssistant.setDevice({
+            screenshots: Object.assign({}, screenshots, changes)
+        });
+    }
+
     function send(): void {
         if (!online)
             return;
@@ -206,6 +233,8 @@ Singleton {
     onHostChanged: reconnect.restart()
     onNameChanged: reconnect.restart()
     onMqttChanged: reconnect.restart()
+    onScreenshotsChanged: sendScreens()
+    onOutputsChanged: sendScreens()
 
     Connections {
         function onPowerChanged(): void {
@@ -298,7 +327,10 @@ Singleton {
         stderr: SplitParser {
             onRead: line => console.warn("ha-mqtt:", line)
         }
-        onStarted: root.connect()
+        onStarted: {
+            root.sendScreens();
+            root.connect();
+        }
         onExited: root.online = false
     }
 
