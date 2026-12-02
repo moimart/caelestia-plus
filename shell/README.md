@@ -70,6 +70,12 @@ widget to move it, drag a corner to resize it, add more from the palette.
   only poll while a dial shows them, and they don't animate between readings
   unless asked, as every frame of an animation redraws the whole window.
 
+- **Home Assistant**: an entity's state, a switch or button to tap, a camera,
+  a dashboard card, and a **dial** for a thermostat's target temperature or a
+  speaker's volume. Drag along the dial's ring, scroll over it, or tap − and
+  +; its middle button turns the thermostat on or off, or mutes the speaker,
+  and the ring takes the heating or cooling colour.
+
 <img src="docs/screenshots/perf-dials.jpg" alt="The performance dials on the desktop and in the right bar" width="63%"> <img src="docs/screenshots/perf-dials-editor.jpg" alt="The editor, with the right bar's dock" width="35%">
 
 Widgets are a folder with a small manifest and a QML file; drop your own in
@@ -349,22 +355,28 @@ steps and logind's idle sleep.
 ## This computer in Home Assistant
 
 Settings → Home Assistant → This computer puts the computer in Home Assistant
-as a device. Its CPU load and temperature, GPU load, temperature and power
-draw, memory and each disk's space are sensors, updated every 30 seconds; its
-volume and screen brightness are sliders, mute a switch and its audio output a
-list you can
-change from Home Assistant, and they follow the computer at once. It goes to the instance you choose, or the
-only one, through Home Assistant's MQTT integration: give it the broker's
-username and password (a Home Assistant user works with the Mosquitto add-on).
-The broker is taken to be on Home Assistant's host, port 1883, unless you name
-another. Nothing needs installing on either side. Entities are named after the
-device, as `sensor.<name>_cpu_load` and `number.<name>_volume`, and show
-unavailable while the computer is off. Brightness turns the monitors the shell
-is on that can be set. Screenshots (off unless you turn them on) make
-each screen a camera, `camera.<name>_screen_<output>`, with a new picture every
-60 seconds or what you set. In a virtual machine the CPU temperature is the host's
-(see host sensors in Settings → Services). To remove the device, turn it off
-here and delete it in Home Assistant.
+as a device, in the instance you choose (or the only one), through Home
+Assistant's MQTT integration. Give it the broker's username and password: a
+Home Assistant user works with the Mosquitto add-on. The broker is taken to be
+on Home Assistant's host, port 1883 (8883 with TLS), unless you name another.
+Nothing needs installing on either side.
+
+- **Sensors**, every 30 seconds: CPU load and temperature, GPU load,
+  temperature and power draw, memory, and each disk's space. In a virtual
+  machine the CPU temperature is the host's (see host sensors in Settings →
+  Services).
+- **Controls** you can change from Home Assistant, which follow the computer
+  at once: volume and screen brightness as sliders, mute as a switch, and the
+  audio output as a list. Brightness turns the monitors the shell is on whose
+  brightness can be set.
+- **Screenshots**, off unless you turn them on: each screen becomes a camera
+  with a new picture every 60 seconds, or what you set. Anyone who can see the
+  device in Home Assistant sees your screens.
+
+Entities are named after the device, as `sensor.<name>_cpu_load`,
+`number.<name>_volume`, `switch.<name>_mute`, `select.<name>_audio_output` and
+`camera.<name>_screen_<output>`, and show unavailable while the computer is
+off. To remove the device, turn it off here and delete it in Home Assistant.
 
 ## Settings
 
