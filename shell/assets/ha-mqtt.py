@@ -13,7 +13,8 @@ lines with the shell:
                                             (re)connects with these
     {"op": "update", "sensors"?: [{key, name, state, unit?, device_class?,
                                    icon?, attributes?}],
-                     "controls"?: [{key, name, value, min, max, step, unit?, icon?}]}
+                     "controls"?: [{key, name, value, min, max, step, unit?, icon?}
+                                   or {key, name, value, options, icon?} for a list]}
                                             the values now; a list left out
                                             stays as it was
     {"op": "screens", "enabled": bool, "interval": seconds,
@@ -22,7 +23,7 @@ lines with the shell:
                                             screenshot (JPEG) every interval
   out (stdout):
     {"type": "status", "connected": bool, "error"?: str}
-    {"type": "set", "key": str, "value": number}
+    {"type": "set", "key": str, "value": number or str (a list's option)}
                                             Home Assistant set a control
 
 Entities are named after the device, so "CPU load" on "cachyos" is
@@ -136,6 +137,14 @@ def components() -> dict:
             c["json_attributes_topic"] = f"{b}/attributes/{s['key']}"
         out[s["key"]] = c
     for k in controls:
+        if "options" in k:
+            c = {"p": "select", "name": k["name"], "unique_id": f"{node}_{k['key']}",
+                 "value_template": f"{{{{ value_json.{k['key']} }}}}", "command_topic": f"{b}/set/{k['key']}",
+                 "options": k["options"]}
+            if k.get("icon"):
+                c["icon"] = k["icon"]
+            out[k["key"]] = c
+            continue
         c = {"p": "number", "name": k["name"], "unique_id": f"{node}_{k['key']}",
              "value_template": f"{{{{ value_json.{k['key']} }}}}", "command_topic": f"{b}/set/{k['key']}",
              "min": k.get("min", 0), "max": k.get("max", 100), "step": k.get("step", 1), "mode": "slider"}
@@ -298,10 +307,14 @@ async def session() -> None:
                         publish_all(True)
                         await w.drain()
                 elif topic.startswith(f"{base()}/set/"):
-                    try:
-                        emit({"type": "set", "key": topic.rsplit("/", 1)[1], "value": float(text)})
-                    except ValueError:
-                        pass
+                    key = topic.rsplit("/", 1)[1]
+                    if any(k["key"] == key and "options" in k for k in controls):
+                        emit({"type": "set", "key": key, "value": text})
+                    else:
+                        try:
+                            emit({"type": "set", "key": key, "value": float(text)})
+                        except ValueError:
+                            pass
 
         tasks = [asyncio.create_task(t) for t in (pings(), flushes(), reads(), shoot_forever(w), wake.wait())]
         done, rest = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)

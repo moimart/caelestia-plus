@@ -127,9 +127,35 @@ Singleton {
         return out;
     }
 
-    // The sliders and where they are now
+    // The audio outputs by name, made unique: [{ name, node }]
+    function sinkOptions(): var {
+        const out = [];
+        for (const node of Audio.sinks) {
+            const base = Audio.deviceName(node);
+            let name = base, n = 2;
+            while (out.some(o => o.name === name))
+                name = `${base} (${n++})`;
+            out.push({
+                name: name,
+                node: node
+            });
+        }
+        return out;
+    }
+
+    // The sliders and the output list, and where they are now
     function controls(): var {
         const out = [];
+        const sinks = sinkOptions();
+        const current = sinks.find(o => o.node === Audio.sink);
+        if (sinks.length > 0 && current)
+            out.push({
+                key: "audio_output",
+                name: Tr.tr("Audio output"),
+                value: current.name,
+                options: sinks.map(o => o.name),
+                icon: "mdi:speaker"
+            });
         if (Audio.sink)
             out.push({
                 key: "volume",
@@ -206,9 +232,15 @@ Singleton {
             });
     }
 
-    // Home Assistant moved a slider
-    function set(key: string, value: real): void {
-        const v = Math.max(0, Math.min(100, value)) / 100;
+    // Home Assistant moved a slider or picked an output
+    function set(key: string, value: var): void {
+        if (key === "audio_output") {
+            const o = sinkOptions().find(o => o.name === value);
+            if (o)
+                Audio.setAudioSink(o.node);
+            return;
+        }
+        const v = Math.max(0, Math.min(100, Number(value))) / 100;
         if (key === "volume")
             Audio.setVolume(v);
         else if (key === "brightness")
@@ -256,6 +288,10 @@ Singleton {
         }
 
         function onSinkChanged(): void {
+            controlsDebounce.restart();
+        }
+
+        function onSinksChanged(): void {
             controlsDebounce.restart();
         }
 
