@@ -13,14 +13,6 @@ this process, and talks JSON lines with the shell:
     {"op": "dashboards", "id": n}           the Lovelace dashboards
     {"op": "cards", "id": n, "dashboard": url_path or null}
                                             every card of a dashboard, flattened
-    {"op": "device", "id": n, "state": path, "name", "version", "manufacturer", "model"}
-                                            this computer as a device in Home
-                                            Assistant (its Mobile App integration,
-                                            as the companion apps do); the webhook
-                                            it gets is kept in the state file
-    {"op": "sensors", "id": n, "sensors": [{unique_id, name, state, unit?,
-                                            device_class?, icon?, attributes?}]}
-                                            that device's sensors, now
   out (stdout):
     {"type": "status", "connected": bool, "error"?: str, "version"?: str}
     {"type": "states", "states": {id: {state, attributes, last_changed}}}
@@ -31,14 +23,9 @@ It reconnects on its own, with a growing pause, and exits when stdin closes.
 """
 
 import asyncio
-import hashlib
 import json
 import os
-import platform
-import socket
 import sys
-import urllib.error
-import urllib.request
 
 import websockets
 
@@ -149,129 +136,6 @@ def flatten_cards(config: dict) -> list:
     return out
 
 
-# This computer as a Mobile App device: { state, webhook, registered }
-device: dict = {}
-
-
-def http_post(path: str, body: dict, auth: bool):
-    """POST JSON to Home Assistant: (status, parsed body or None)."""
-    headers = {"Content-Type": "application/json"}
-    if auth:
-        headers["Authorization"] = f"Bearer {read_token()}"
-    req = urllib.request.Request(url + path, json.dumps(body).encode(), headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            raw = r.read()
-            return r.status, json.loads(raw) if raw else None
-    except urllib.error.HTTPError as e:
-        return e.code, None
-
-
-def read_file(path: str) -> str:
-    try:
-        with open(path) as f:
-            return f.read().strip()
-    except OSError:
-        return ""
-
-
-def os_name() -> str:
-    for line in read_file("/etc/os-release").splitlines():
-        if line.startswith("PRETTY_NAME="):
-            return line.split("=", 1)[1].strip('"')
-    return "Linux"
-
-
-def register_device(cmd: dict) -> dict:
-    """The device's webhook: the saved one, else a new registration."""
-    path = os.path.expanduser(cmd["state"])
-    try:
-        with open(path) as f:
-            saved = json.load(f)
-    except (OSError, ValueError):
-        saved = {}
-    # Its id stays the same for this machine and instance, without giving out
-    # the machine id itself
-    machine = read_file("/etc/machine-id") or socket.gethostname()
-    device_id = hashlib.sha256(f"caelestia-plus:{machine}".encode()).hexdigest()[:32]
-    name = cmd.get("name") or socket.gethostname()
-    info = {
-        "app_version": cmd.get("version") or "1",
-        "device_name": name,
-        "manufacturer": cmd.get("manufacturer") or "PC",
-        "model": cmd.get("model") or "Linux",
-        "os_version": f"{os_name()} ({platform.release()})",
-    }
-    if saved.get("webhook"):
-        # Still there (and its name and versions up to date)?
-        status, _ = http_post(f"/api/webhook/{saved['webhook']}", {"type": "update_registration", "data": {
-            "app_data": {}, **info}}, False)
-        if status == 200:
-            return saved
-        if status not in (404, 410):
-            raise RuntimeError(f"Home Assistant answered {status}")
-    status, body = http_post("/api/mobile_app/registrations", {
-        "device_id": device_id,
-        "app_id": "caelestia_plus",
-        "app_name": "Caelestia Plus",
-        "os_name": "Linux",
-        "supports_encryption": False,
-        "app_data": {},
-        **info,
-    }, True)
-    if status == 401:
-        raise RuntimeError("the token was refused")
-    if status == 404:
-        raise RuntimeError("Home Assistant has no Mobile App integration (add mobile_app or default_config)")
-    if status not in (200, 201) or not body or not body.get("webhook_id"):
-        raise RuntimeError(f"Home Assistant answered {status}")
-    saved = {"webhook": body["webhook_id"]}
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(saved, f)
-    return saved
-
-
-def sensor_payload(s: dict, register: bool) -> dict:
-    out = {"unique_id": s["unique_id"], "type": "sensor", "state": s.get("state")}
-    if s.get("icon"):
-        out["icon"] = s["icon"]
-    if s.get("attributes"):
-        out["attributes"] = s["attributes"]
-    if register:
-        out["name"] = s["name"]
-        out["state_class"] = "measurement"
-        for key, field in (("unit", "unit_of_measurement"), ("device_class", "device_class"),
-                           ("entity_category", "entity_category")):
-            if s.get(key):
-                out[field] = s[key]
-    return out
-
-
-def send_sensors(sensors: list) -> dict:
-    hook = f"/api/webhook/{device['webhook']}"
-    registered = device.setdefault("registered", set())
-    for s in sensors:
-        if s["unique_id"] not in registered:
-            status, _ = http_post(hook, {"type": "register_sensor", "data": sensor_payload(s, True)}, False)
-            if status in (404, 410):
-                raise LookupError("the device is gone")
-            if status in (200, 201):
-                registered.add(s["unique_id"])
-    status, body = http_post(hook, {"type": "update_sensor_states",
-                                    "data": [sensor_payload(s, False) for s in sensors]}, False)
-    if status in (404, 410):
-        raise LookupError("the device is gone")
-    if status != 200:
-        raise RuntimeError(f"Home Assistant answered {status}")
-    # A sensor deleted in Home Assistant: register it again next time
-    for uid, r in (body or {}).items():
-        if isinstance(r, dict) and not r.get("success", True):
-            registered.discard(uid)
-    return {"sent": len(sensors)}
-
-
 async def handle_command(cmd: dict) -> None:
     op, rid = cmd.get("op"), cmd.get("id")
     try:
@@ -301,26 +165,6 @@ async def handle_command(cmd: dict) -> None:
             if cmd.get("dashboard"):
                 msg["url_path"] = cmd["dashboard"]
             result = flatten_cards(await request(msg))
-        elif op == "device":
-            device.clear()
-            device.update(await asyncio.to_thread(register_device, cmd))
-            device["cmd"] = cmd
-            result = {"registered": True}
-        elif op == "sensors":
-            if not device.get("webhook"):
-                raise RuntimeError("no device yet")
-            try:
-                result = await asyncio.to_thread(send_sensors, cmd.get("sensors") or [])
-            except LookupError:
-                # Deleted in Home Assistant: a new registration, then again
-                old = device.get("cmd")
-                path = os.path.expanduser(old["state"])
-                if os.path.exists(path):
-                    os.remove(path)
-                device.clear()
-                device.update(await asyncio.to_thread(register_device, old))
-                device["cmd"] = old
-                result = await asyncio.to_thread(send_sensors, cmd.get("sensors") or [])
         else:
             raise ValueError(f"unknown op {op}")
         if rid is not None:

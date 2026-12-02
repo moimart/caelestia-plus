@@ -349,14 +349,19 @@ steps and logind's idle sleep.
 ## This computer in Home Assistant
 
 Settings → Home Assistant → This computer puts the computer in Home Assistant
-as a device, with its CPU load and temperature, GPU load, temperature and
-power draw, memory and each disk's space as sensors, updated every 30 seconds.
-It goes to the instance you choose, or the only one. It registers through Home
-Assistant's Mobile App integration, as the official companion apps do, so
-nothing needs installing there (it's part of `default_config`). In a virtual
-machine the CPU temperature is the host's (see host sensors in Settings →
-Services). To remove the device, turn it off here and delete it in Home
-Assistant.
+as a device. Its CPU load and temperature, GPU load, temperature and power
+draw, memory and each disk's space are sensors, updated every 30 seconds; its
+volume and screen brightness are sliders you can move from Home Assistant, and
+they follow the computer at once. It goes to the instance you choose, or the
+only one, through Home Assistant's MQTT integration: give it the broker's
+username and password (a Home Assistant user works with the Mosquitto add-on).
+The broker is taken to be on Home Assistant's host, port 1883, unless you name
+another. Nothing needs installing on either side. Entities are named after the
+device, as `sensor.<name>_cpu_load` and `number.<name>_volume`, and show
+unavailable while the computer is off. Brightness turns the monitors the shell
+is on that can be set. In a virtual machine the CPU temperature is the host's
+(see host sensors in Settings → Services). To remove the device, turn it off
+here and delete it in Home Assistant.
 
 ## Settings
 

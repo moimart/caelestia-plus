@@ -167,7 +167,8 @@ PageBase {
             }
         }
 
-        // This computer's CPU, GPU, memory and disks as a device in one instance
+        // This computer as a device in one instance, through its MQTT broker:
+        // its CPU, GPU, memory and disks as sensors, volume and brightness as sliders
         SectionHeader {
             visible: HomeAssistant.instances.length > 0
             text: Tr.tr("This computer")
@@ -177,8 +178,8 @@ PageBase {
             visible: HomeAssistant.instances.length > 0
             first: true
             last: !HaDevice.config.enabled
-            text: Tr.tr("Share its sensors")
-            subtext: Tr.tr("CPU and GPU load and temperature, GPU power, memory and disk space, as a device in Home Assistant (through its Mobile App integration)")
+            text: Tr.tr("Add it to Home Assistant")
+            subtext: Tr.tr("CPU and GPU load and temperature, GPU power, memory and disk space as sensors, and volume and brightness as sliders, as a device. Through Home Assistant's MQTT integration")
             checked: !!HaDevice.config.enabled
             onToggled: HomeAssistant.setDevice({
                 enabled: checked,
@@ -213,6 +214,7 @@ PageBase {
         TextFieldRow {
             visible: !!HaDevice.config.enabled
             label: Tr.tr("Device name")
+            subtext: Tr.tr("Its entities are named after it, as sensor.<name>_cpu_load")
             placeholderText: SysInfo.hostname
             value: HaDevice.config.name ?? ""
             onEditingFinished: value => HomeAssistant.setDevice({
@@ -220,12 +222,65 @@ PageBase {
                 })
         }
 
+        TextFieldRow {
+            visible: !!HaDevice.config.enabled
+            label: Tr.tr("MQTT broker")
+            subtext: Tr.tr("Home Assistant's host unless you name another; port 1883, or 8883 with TLS")
+            placeholderText: HaDevice.instanceHost
+            value: HaDevice.mqtt.host ?? ""
+            onEditingFinished: value => {
+                // "host" or "host:port"
+                const m = value.trim().match(/^(.*?)(?::(\d+))?$/);
+                HaDevice.setMqtt({
+                    host: m[1],
+                    port: m[2] ? parseInt(m[2], 10) : 0
+                });
+            }
+        }
+
+        ToggleRow {
+            visible: !!HaDevice.config.enabled
+            text: Tr.tr("TLS")
+            subtext: Tr.tr("For a broker that only takes encrypted connections")
+            checked: !!HaDevice.mqtt.tls
+            onToggled: HaDevice.setMqtt({
+                tls: checked
+            })
+        }
+
+        TextFieldRow {
+            visible: !!HaDevice.config.enabled
+            label: Tr.tr("MQTT username")
+            subtext: Tr.tr("A Home Assistant user works with the Mosquitto add-on, or a login added in its settings")
+            value: HaDevice.mqtt.username ?? ""
+            onEditingFinished: value => {
+                if (value.trim() !== (HaDevice.mqtt.username ?? ""))
+                    HaDevice.setMqtt({
+                        username: value.trim()
+                    });
+            }
+        }
+
+        TextFieldRow {
+            visible: !!HaDevice.config.enabled
+            label: Tr.tr("MQTT password")
+            subtext: Tr.tr("Kept in %1, only readable by you").arg(Paths.shortenHome(HaDevice.passwordFile))
+            placeholderText: Tr.tr("Type a new one to replace it")
+            field.echoMode: TextInput.Password
+            onEditingFinished: value => {
+                if (value) {
+                    HaDevice.setPassword(value);
+                    field.text = "";
+                }
+            }
+        }
+
         InfoRow {
             visible: !!HaDevice.config.enabled
             last: true
             icon: HaDevice.error ? "error" : HaDevice.lastSent > 0 ? "check_circle" : "schedule"
             iconColour: HaDevice.error ? Colours.palette.m3error : HaDevice.lastSent > 0 ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
-            label: HaDevice.error || (HaDevice.lastSent > 0 ? Tr.tr("%1 sensors, every %2 s").arg(HaDevice.sensorCount).arg(HaDevice.interval) : HaDevice.online ? Tr.tr("Registering…") : Tr.tr("Waiting for the connection"))
+            label: HaDevice.error || (HaDevice.lastSent > 0 ? Tr.tr("%1 sensors every %2 s, and the sliders").arg(HaDevice.sensorCount).arg(HaDevice.interval) : HaDevice.online ? Tr.tr("Connected") : Tr.tr("Connecting to the broker…"))
             subtext: Tr.tr("To remove the device, turn this off and delete it in Home Assistant")
             value: ""
         }

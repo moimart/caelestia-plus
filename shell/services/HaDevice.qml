@@ -2,39 +2,49 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
 import qs.utils
 
 // This computer as a device in Home Assistant: CPU load and temperature, GPU
-// load, temperature and power, memory, and each disk's space, as sensors.
-// It goes in through Home Assistant's Mobile App integration, as its
-// companion apps do, so nothing needs installing there.
+// load, temperature and power, memory and each disk's space as sensors, and
+// its volume and brightness as sliders Home Assistant can set. It goes in
+// through Home Assistant's MQTT integration (assets/ha-mqtt.py), so it needs
+// the broker's login, usually the Mosquitto add-on's.
 //
-// In home-assistant.json's "device": { enabled, instance, name, interval }.
-// The instance is the one chosen, else the first (the only one, usually).
-// The device's webhook is kept in ~/.local/state/caelestia/ha-device/<instance>.json.
+// In home-assistant.json's "device": { enabled, instance, name, interval,
+// mqtt: { host, port, tls, username } }. The instance is the one chosen, else
+// the first (the only one, usually); the broker is on its host unless "host"
+// says otherwise. The password is kept in ~/.config/caelestia/ha/<instance>.mqtt.
 // Settings → Home Assistant.
 Singleton {
     id: root
 
     readonly property var config: HomeAssistant.device
+    readonly property var mqtt: config.mqtt ?? ({})
     readonly property bool enabled: !!config.enabled && instanceId !== ""
     // The chosen instance while it exists, else the default
     readonly property string instanceId: HomeAssistant.instances.some(i => i.id === config.instance) ? config.instance : HomeAssistant.defaultId
-    readonly property var conn: HomeAssistant.connection(instanceId)
-    readonly property bool online: enabled && !!conn?.connected
+    readonly property var instance: HomeAssistant.instances.find(i => i.id === instanceId) ?? null
+    // Home Assistant's own host, without scheme, port or path
+    readonly property string instanceHost: (instance?.url ?? "").replace(/^\w+:\/\//, "").replace(/[:/].*$/, "")
+    readonly property string host: mqtt.host || instanceHost
+    readonly property string passwordFile: `${HomeAssistant.tokenDir}/${instanceId}.mqtt`
     readonly property string name: config.name || SysInfo.hostname || "Caelestia"
     readonly property int interval: Math.max(10, config.interval ?? 30)
 
-    // Registered with the instance (this run of its bridge)
-    property bool registered
+    property bool online
     property string error
     property real lastSent
     property int sensorCount
     // Seen drawing power once: from then on it's a sensor (0 at idle is a value)
     property bool gpuHasPower
+
+    // The monitors the brightness slider turns: those the shell is on that
+    // can be set
+    readonly property var brightnessMonitors: Brightness.monitors.filter(m => m.controllable && Screens.screens.includes(m.modelData))
 
     // Turns a mount into an id: "/" is root, "/home" home
     function diskId(mount: string): string {
@@ -50,11 +60,11 @@ Singleton {
         return round(kib / 1048576, 1);
     }
 
-    // What goes to Home Assistant now
+    // The sensors' readings now
     function sensors(): var {
         const out = [];
-        const add = (id, name, state, unit, deviceClass, icon, attributes) => out.push({
-                unique_id: id,
+        const add = (key, name, state, unit, deviceClass, icon, attributes) => out.push({
+                key: key,
                 name: name,
                 state: state,
                 unit: unit,
@@ -105,55 +115,97 @@ Singleton {
         return out;
     }
 
-    function register(): void {
-        if (!online)
-            return;
-        conn.request("device", {
-            state: `${Paths.state}/ha-device/${instanceId}.json`,
-            name: name,
-            version: "1",
-            manufacturer: SysInfo.boardVendor,
-            model: SysInfo.boardName || SysInfo.device
-        }, msg => {
-            registered = !!msg.ok;
-            error = msg.ok ? "" : (msg.error ?? "");
-            // After the readings have had a moment to start
-            if (msg.ok)
-                firstSend.restart();
-        });
+    // The sliders and where they are now
+    function controls(): var {
+        const out = [];
+        if (Audio.sink)
+            out.push({
+                key: "volume",
+                name: Tr.tr("Volume"),
+                value: Math.min(100, Math.round(Audio.volume * 100)),
+                unit: "%",
+                icon: Audio.muted ? "mdi:volume-off" : "mdi:volume-high"
+            });
+        if (brightnessMonitors.length > 0)
+            out.push({
+                key: "brightness",
+                name: Tr.tr("Brightness"),
+                value: Math.round(brightnessMonitors[0].brightness * 100),
+                unit: "%",
+                icon: "mdi:brightness-6"
+            });
+        return out;
     }
 
-    function send(): void {
-        if (!online || !registered)
+    function connect(): void {
+        if (!enabled || !host) {
+            online = false;
             return;
-        const list = sensors();
-        conn.request("sensors", {
-            sensors: list
-        }, msg => {
-            if (msg.ok) {
-                error = "";
-                lastSent = Date.now();
-                sensorCount = list.length;
-            } else {
-                error = msg.error ?? "";
-                if (error === "no device yet")
-                    registered = false;
+        }
+        proc.send({
+            op: "connect",
+            host: host,
+            port: mqtt.port || 0,
+            tls: !!mqtt.tls,
+            username: mqtt.username ?? "",
+            passwordFile: passwordFile,
+            device: {
+                name: name,
+                manufacturer: SysInfo.boardVendor,
+                model: SysInfo.boardName || SysInfo.device,
+                sw: `${SysInfo.osPrettyName} (${SysInfo.kernel})`
             }
         });
     }
 
-    // Each (re)connection is a new bridge, or a new instance: register again
-    onOnlineChanged: {
-        registered = false;
+    function send(): void {
+        if (!online)
+            return;
+        const list = sensors();
+        proc.send({
+            op: "update",
+            sensors: list,
+            controls: controls()
+        });
+        lastSent = Date.now();
+        sensorCount = list.length;
+    }
+
+    function sendControls(): void {
         if (online)
-            register();
+            proc.send({
+                op: "update",
+                controls: controls()
+            });
     }
-    onInstanceIdChanged: {
-        registered = false;
-        Qt.callLater(register);
+
+    // Home Assistant moved a slider
+    function set(key: string, value: real): void {
+        const v = Math.max(0, Math.min(100, value)) / 100;
+        if (key === "volume")
+            Audio.setVolume(v);
+        else if (key === "brightness")
+            for (const m of brightnessMonitors)
+                m.setBrightness(v);
     }
-    onNameChanged: if (registered)
-        register()
+
+    // The password, saved like the tokens; then connecting again with it
+    function setPassword(password: string): void {
+        HomeAssistant.writeToken(passwordFile, password);
+        reconnect.restart();
+    }
+
+    function setMqtt(changes: var): void {
+        HomeAssistant.setDevice({
+            mqtt: Object.assign({}, mqtt, changes)
+        });
+    }
+
+    onEnabledChanged: reconnect.restart()
+    onInstanceIdChanged: reconnect.restart()
+    onHostChanged: reconnect.restart()
+    onNameChanged: reconnect.restart()
+    onMqttChanged: reconnect.restart()
 
     Connections {
         function onPowerChanged(): void {
@@ -162,6 +214,38 @@ Singleton {
         }
 
         target: Gpu
+    }
+
+    // The sliders follow the computer at once, not every interval
+    Connections {
+        function onVolumeChanged(): void {
+            controlsDebounce.restart();
+        }
+
+        function onMutedChanged(): void {
+            controlsDebounce.restart();
+        }
+
+        function onSinkChanged(): void {
+            controlsDebounce.restart();
+        }
+
+        target: Audio
+        enabled: root.online
+    }
+
+    Instantiator {
+        model: root.online ? root.brightnessMonitors : []
+
+        Connections {
+            required property var modelData
+
+            function onBrightnessChanged(): void {
+                controlsDebounce.restart();
+            }
+
+            target: modelData
+        }
     }
 
     // The readings only update while something holds them
@@ -181,8 +265,53 @@ Singleton {
         service: root.enabled ? Storage : null
     }
 
+    Process {
+        id: proc
+
+        function send(obj: var): void {
+            if (running)
+                write(JSON.stringify(obj) + "\n");
+        }
+
+        running: root.enabled
+        command: ["python3", "-I", `${Quickshell.shellDir}/assets/ha-mqtt.py`]
+        stdinEnabled: true
+        stdout: SplitParser {
+            onRead: line => {
+                let msg;
+                try {
+                    msg = JSON.parse(line);
+                } catch (e) {
+                    return;
+                }
+                if (msg.type === "status") {
+                    root.online = msg.connected;
+                    root.error = msg.error ?? "";
+                    // After the readings have had a moment to start
+                    if (msg.connected)
+                        firstSend.restart();
+                } else if (msg.type === "set") {
+                    root.set(msg.key, msg.value);
+                }
+            }
+        }
+        stderr: SplitParser {
+            onRead: line => console.warn("ha-mqtt:", line)
+        }
+        onStarted: root.connect()
+        onExited: root.online = false
+    }
+
+    // Settings changes come in bursts (typing a host): once, after
     Timer {
-        running: root.online && root.registered
+        id: reconnect
+
+        interval: 500
+        onTriggered: root.connect()
+    }
+
+    Timer {
+        running: root.online
         repeat: true
         interval: root.interval * 1000
         onTriggered: root.send()
@@ -195,11 +324,10 @@ Singleton {
         onTriggered: root.send()
     }
 
-    // When registering failed (Home Assistant down, a refused token), again
     Timer {
-        running: root.online && !root.registered && root.error !== ""
-        repeat: true
-        interval: 60000
-        onTriggered: root.register()
+        id: controlsDebounce
+
+        interval: 300
+        onTriggered: root.sendControls()
     }
 }

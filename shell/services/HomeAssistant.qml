@@ -16,13 +16,14 @@ import qs.utils
 //   { "instances": [{ "id", "name", "url", "tokenFile" }],
 //     "shortcuts": [{ "id", "instance", "entity", "name", "icon" }],
 //     "dialControls": [{ "id", "instance", "entity", "name", "step" }],
-//     "device": { "enabled", "instance", "name" } }
+//     "device": { "enabled", "instance", "name", "interval", "mqtt" } }
 // (shortcuts are buttons for the right bar: they act like tapping the entity;
 // dial controls are Surface Dial modes that turn an entity's level, see
 // services/SurfaceDial.qml)
 // Tokens stay in their files (chmod 600); only the bridge reads them.
-// "device" is this computer as a device in one instance, with its CPU, GPU,
-// memory and disks as sensors (services/HaDevice.qml).
+// "device" is this computer as a device in one instance, through its MQTT
+// broker: its CPU, GPU, memory and disks as sensors, its volume and brightness
+// as sliders (services/HaDevice.qml).
 // Settings → Home Assistant edits the instances, Panels → Right bar the shortcuts.
 Singleton {
     id: root
@@ -38,7 +39,7 @@ Singleton {
     // [{ id, instance, entity, name, step }]: Surface Dial modes (step 0: the
     // entity's own, see SurfaceDial.haControl)
     property var dialControls: []
-    // { enabled, instance, name }: this computer's sensors in an instance
+    // { enabled, instance, name, interval, mqtt }: this computer in an instance
     property var device: ({})
     property bool loaded
     // Only when home-assistant.json doesn't exist yet: carry lock-ha.json over
