@@ -74,7 +74,8 @@ widget to move it, drag a corner to resize it, add more from the palette.
   a dashboard card, and a **dial** for a thermostat's target temperature or a
   speaker's volume. Drag along the dial's ring, scroll over it, or tap − and
   +; its middle button turns the thermostat on or off, or mutes the speaker,
-  and the ring takes the heating or cooling colour.
+  and the ring takes the heating or cooling colour. A speaker's dial can stop at a
+  maximum volume, 60% say: its full ring is then that.
 
 <img src="docs/screenshots/perf-dials.jpg" alt="The performance dials on the desktop and in the right bar" width="63%"> <img src="docs/screenshots/perf-dials-editor.jpg" alt="The editor, with the right bar's dock" width="35%">
 

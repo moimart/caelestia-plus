@@ -15,8 +15,8 @@ import qs.utils
 // mutes a speaker. What each domain's value is, its range and step, and how to
 // set it are the Surface Dial's (SurfaceDial.haDomains).
 //
-// Settings: instance, entity (climate or media_player), name, background,
-// backgroundOpacity (%)
+// Settings: instance, entity (climate or media_player), name, maxVolume (%: a
+// speaker's dial stops there, its full ring), background, backgroundOpacity (%)
 Item {
     id: root
 
@@ -31,7 +31,9 @@ Item {
     readonly property bool available: !!domain && !!entity && entity.state !== "unavailable" && (domain.available?.(entity) ?? true)
     readonly property bool climate: domainName === "climate"
 
-    readonly property var range: available ? domain.range(entity) : [0, 100]
+    // A speaker's top: where its full ring is, and as far as the dial goes
+    readonly property int maxVolume: Math.max(5, Math.min(100, settings.maxVolume ?? 100))
+    readonly property var range: !available ? [0, 100] : climate ? domain.range(entity) : [0, maxVolume]
     readonly property real step: available ? domain.step(entity) : 1
     readonly property int decimals: step < 1 ? Math.ceil(-Math.log10(step)) : 0
     // Moved here and not yet in Home Assistant: shown instead of its value

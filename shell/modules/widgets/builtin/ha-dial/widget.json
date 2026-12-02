@@ -37,6 +37,16 @@
             "placeholder": "From Home Assistant"
         },
         {
+            "key": "maxVolume",
+            "type": "number",
+            "label": "Maximum volume (%)",
+            "description": "Speakers: the dial goes no higher, and its full ring is this",
+            "min": 5,
+            "max": 100,
+            "step": 5,
+            "default": 100
+        },
+        {
             "key": "background",
             "type": "bool",
             "label": "Background",
