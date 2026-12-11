@@ -1,7 +1,7 @@
 {
     "id": "ha-dial",
     "name": "Home Assistant dial",
-    "description": "A thermostat's target temperature or a speaker's volume from Home Assistant: drag the ring, scroll, or tap − and +",
+    "description": "A thermostat's target temperature or a speaker's volume from Home Assistant: drag the ring, scroll, or tap − and +. Speakers can show their source and a power button",
     "icon": "thermostat",
     "author": "moimart",
     "version": "1.0",
@@ -45,6 +45,20 @@
             "max": 100,
             "step": 5,
             "default": 100
+        },
+        {
+            "key": "source",
+            "type": "bool",
+            "label": "Source picker",
+            "description": "Speakers: pick the input while it's on, if it has a choice",
+            "default": true
+        },
+        {
+            "key": "power",
+            "type": "bool",
+            "label": "Power button",
+            "description": "Speakers: turn it on and off, if it can be",
+            "default": true
         },
         {
             "key": "background",

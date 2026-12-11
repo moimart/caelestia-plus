@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -13,10 +14,13 @@ import qs.utils
 // speaker's volume, as a ring like the CPU dial's. Drag along the ring, scroll
 // over it, or tap − and +; the button under it turns a thermostat on or off and
 // mutes a speaker. What each domain's value is, its range and step, and how to
-// set it are the Surface Dial's (SurfaceDial.haDomains).
+// set it are the Surface Dial's (SurfaceDial.haDomains). A speaker can have
+// a power button by its name and, while it's on, its source to pick under the
+// ring, each if it supports it.
 //
 // Settings: instance, entity (climate or media_player), name, maxVolume (%: a
-// speaker's dial stops there, its full ring), background, backgroundOpacity (%)
+// speaker's dial stops there, its full ring), source, power (bool, speakers),
+// background, backgroundOpacity (%)
 Item {
     id: root
 
@@ -45,6 +49,13 @@ Item {
     readonly property bool active: climate ? !!entity && entity.state !== "off" : !!entity && !entity.attributes.is_volume_muted
     readonly property color accent: !available || !active ? Colours.palette.m3outline : climate && entity.attributes.hvac_action === "cooling" ? Colours.palette.m3tertiary : climate && entity.attributes.hvac_action === "heating" ? Colours.palette.m3error : Colours.palette.m3primary
 
+    // A speaker's power and source, if it has them and they're wanted
+    readonly property int features: entity?.attributes?.supported_features ?? 0
+    readonly property bool hasPower: !climate && (settings.power ?? true) && !!entity && entity.state !== "unavailable" && (features & (128 | 256)) !== 0
+    readonly property bool poweredOn: !!entity && !["off", "unavailable", "standby"].includes(entity.state)
+    readonly property var sources: entity?.attributes?.source_list ?? []
+    readonly property bool hasSource: !climate && (settings.source ?? true) && poweredOn && (features & 2048) !== 0 && sources.length > 0
+
     readonly property string title: settings.name || entity?.attributes?.friendly_name || entityId || Tr.tr("Pick an entity")
     readonly property string icon: climate ? "thermostat" : active ? "volume_up" : "volume_off"
     readonly property string figure: isNaN(value) ? "–" : climate ? `${value.toFixed(decimals)}°` : `${Math.round(value)}%`
@@ -52,13 +63,15 @@ Item {
         if (!entity)
             return entityId ? Tr.tr("Not found") : "";
         if (!available)
-            return entity.state === "unavailable" ? Tr.tr("Unavailable") : climate ? Tr.tr("Off") : Tr.tr("No volume");
+            return entity.state === "unavailable" ? Tr.tr("Unavailable") : climate || !poweredOn ? Tr.tr("Off") : Tr.tr("No volume");
         if (climate) {
             // Heating or cooling shows in the ring's colour
             const now = entity.attributes.current_temperature;
             return now !== undefined && now !== null ? Tr.tr("Now %1°").arg(now) : entity.state;
         }
-        return entity.attributes.media_title || entity.state;
+        const playing = entity.attributes.media_title || entity.state;
+        // Receivers call the source the title: said once, in the source chip
+        return hasSource && playing === entity.attributes.source ? "" : playing;
     }
 
     readonly property real s: Math.max(0.4, Math.min(width / 220, height / 250))
@@ -98,6 +111,24 @@ Item {
             }, {
                 entity_id: entityId
             });
+    }
+
+    function power(): void {
+        if (!entity || editing)
+            return;
+        HomeAssistant.call(instance, "media_player", poweredOn ? "turn_off" : "turn_on", {}, {
+            entity_id: entityId
+        });
+    }
+
+    function selectSource(source: string): void {
+        if (!entity || editing || source === entity.attributes.source)
+            return;
+        HomeAssistant.call(instance, "media_player", "select_source", {
+            source: source
+        }, {
+            entity_id: entityId
+        });
     }
 
     onInstanceChanged: HomeAssistant.watch(consumer, instance, [entityId])
@@ -167,6 +198,14 @@ Item {
                 font: Tokens.font.title.builders.medium.scale(root.s).build()
                 color: Colours.palette.m3onSurface
             }
+
+            DialButton {
+                visible: root.hasPower
+                small: true
+                icon: "power_settings_new"
+                lit: root.poweredOn
+                onClicked: root.power()
+            }
         }
 
         CircularProgress {
@@ -218,6 +257,56 @@ Item {
             }
         }
 
+        // The source: tapped, the list to pick from
+        StyledRect {
+            id: sourceChip
+
+            Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: parent.width
+            visible: root.hasSource
+            implicitWidth: sourceRow.implicitWidth + Tokens.padding.medium * 2 * root.s
+            implicitHeight: sourceRow.implicitHeight + Tokens.padding.small * root.s
+            radius: Tokens.rounding.full
+            color: Colours.tPalette.m3surfaceContainerHighest
+
+            StateLayer {
+                disabled: root.editing
+                radius: sourceChip.radius
+                onClicked: {
+                    sourceMenu.active = sourceItems.instances.find(i => i.text === root.entity?.attributes?.source) ?? null;
+                    sourceMenu.expanded = true;
+                }
+            }
+
+            RowLayout {
+                id: sourceRow
+
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, sourceChip.width - Tokens.padding.medium * 2 * root.s)
+                spacing: Tokens.spacing.small * root.s
+
+                MaterialIcon {
+                    text: "input"
+                    color: Colours.palette.m3onSurfaceVariant
+                    fontStyle: Tokens.font.icon.builders.small.scale(root.s).build()
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: root.entity?.attributes?.source || Tr.tr("Source")
+                    elide: Text.ElideRight
+                    font: Tokens.font.body.builders.small.scale(root.s).build()
+                    color: Colours.palette.m3onSurface
+                }
+
+                MaterialIcon {
+                    text: "arrow_drop_down"
+                    color: Colours.palette.m3onSurfaceVariant
+                    fontStyle: Tokens.font.icon.builders.small.scale(root.s).build()
+                }
+            }
+        }
+
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
             spacing: Tokens.spacing.medium * root.s
@@ -243,15 +332,39 @@ Item {
         }
     }
 
+    Variants {
+        id: sourceItems
+
+        model: root.sources
+
+        MenuItem {
+            required property string modelData
+
+            text: modelData
+            icon: "input"
+            onClicked: root.selectSource(modelData)
+        }
+    }
+
+    Menu {
+        id: sourceMenu
+
+        attachTo: sourceChip
+        attachSideX: Menu.Left
+        thisSideX: Menu.Left
+        items: sourceItems.instances
+    }
+
     component DialButton: StyledRect {
         id: button
 
         property string icon
         property bool lit
+        property bool small
 
         signal clicked
 
-        implicitWidth: 36 * root.s
+        implicitWidth: (small ? 28 : 36) * root.s
         implicitHeight: implicitWidth
         radius: Tokens.rounding.full
         color: lit ? Colours.palette.m3secondaryContainer : Colours.tPalette.m3surfaceContainerHighest
