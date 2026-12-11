@@ -354,15 +354,15 @@ hl.bind("SHIFT + SUPER + J", function()
 end)
 hl.bind("SHIFT + SUPER + B",  hl.dsp.exec_cmd("app2unit -- " .. V.browser))
 hl.bind("SUPER + C",          hl.dsp.exec_cmd("app2unit -- " .. V.editor))
--- SUPER + SHIFT + F → the file manager; with both Shifts held, a floating
--- one at the pointer (Nautilus opens it from its running process, hence
--- float_next rather than exec rules)
+-- SUPER + SHIFT + F → the file manager, floating at the pointer; with both
+-- Shifts held, a normal tiled one (Nautilus opens it from its running
+-- process, hence float_next rather than exec rules)
 hl.bind("SHIFT + SUPER + F", function()
   if both_shifts() then
+    hl.exec_cmd("app2unit -- " .. V.fileExplorer)
+  else
     Pointer.float_next("org.gnome.Nautilus", 1100, 700)
     hl.exec_cmd("app2unit -- " .. V.fileExplorer .. " --new-window")
-  else
-    hl.exec_cmd("app2unit -- " .. V.fileExplorer)
   end
 end)
 hl.bind("SUPER + ALT + E",    hl.dsp.exec_cmd("app2unit -- nemo"))

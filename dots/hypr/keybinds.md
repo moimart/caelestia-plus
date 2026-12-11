@@ -109,7 +109,8 @@
 | `Super + Enter` | Terminal. Where the real work happens. |
 | `Super + C` | Editor (vim). Abandon all hope, ye who enter here. |
 | `Shift + Super + B` | Browser (Chrome). Time to "research" something. |
-| `Shift + Super + F` | File explorer (Nautilus). Folders. How quaint. |
+| `Shift + Super + F` | File explorer (Nautilus), floating at the pointer. Folders. How quaint. |
+| `Super + both Shifts + F` | The same, as a normal tiled window. |
 | `Super + Alt + E` | Nemo file manager. The *other* file explorer. Can't commit to one. |
 | `Ctrl + Alt + Escape` | QPS process viewer. Find who's eating your RAM. |
 | `Ctrl + Alt + V` | PulseAudio volume control. When the slider isn't enough. |

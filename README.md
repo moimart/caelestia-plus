@@ -380,7 +380,8 @@ Around the shell, from the Hyprland config and app configs:
 - **Super+both Shifts+Enter**: the same terminal shows the command on your
   clipboard, runs it when you press Enter (any other key cancels), and closes
   when it ends.
-- **Super+both Shifts+F**: a floating file manager (Nautilus) at your pointer.
+- **Super+Shift+F**: a floating file manager (Nautilus) at your pointer;
+  **Super+both Shifts+F** opens a normal tiled one.
 - **Browser sign-in popups and extension windows float at the pointer** (a
   password manager saving a passkey, say), at the size they asked for, instead
   of opening as full tiled windows.
