@@ -137,6 +137,9 @@ Scope {
     }
 
     onLockedChanged: {
+        // Start counting again: an unlock with nobody at the desk (by hand from afar, or a
+        // remote unlock) would otherwise re-lock on the very next empty look
+        awayChecks = 0;
         if (locked) {
             failures = 0;
             photos = [];
