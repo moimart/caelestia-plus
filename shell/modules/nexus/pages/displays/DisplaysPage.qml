@@ -87,6 +87,17 @@ PageBase {
             wrapMode: Text.WordWrap
         }
 
+        ToggleRow {
+            Layout.topMargin: Tokens.spacing.small
+            visible: Displays.monitors.length > 1
+            first: true
+            last: true
+            text: Tr.tr("Real sizes")
+            subtext: Tr.tr("Arrange them as big as they really are, from what they report or the size set below. Against another's edge here is against it on the desktop too.")
+            checked: Displays.physicalView
+            onToggled: Displays.physicalView = checked
+        }
+
         // Every display, also the ones that are off or mirroring
         SectionHeader {
             text: Tr.tr("Displays")
@@ -286,6 +297,51 @@ PageBase {
             checked: !!root.m?.vrr
             onToggled: Displays.change(root.m.name, {
                 vrr: checked ? 1 : 0
+            })
+        }
+
+        TextFieldRow {
+            visible: !!root.m && !root.m.disabled
+            label: Tr.tr("Screen size (inches)")
+            subtext: {
+                if (!root.m)
+                    return "";
+                const real = Displays.physicalSize(root.m);
+                if (real?.set)
+                    return Tr.tr("Set here; empty goes back to what it reports");
+                return real ? Tr.tr("It reports %1″; set it if that's wrong (a TV behind a receiver)").arg(Displays.diagonal(root.m)) : Tr.tr("It doesn't report its size: set it for real sizes");
+            }
+            value: root.m && Displays.physicalSize(root.m)?.set ? String(Displays.diagonal(root.m)) : ""
+            placeholderText: root.m && Displays.diagonal(root.m) > 0 ? String(Displays.diagonal(root.m)) : Tr.tr("e.g. 48")
+            smallField: true
+            onEditingFinished: value => {
+                const inches = parseFloat(value.replace(",", "."));
+                Displays.setDiagonal(root.m.name, inches > 0 && inches < 1000 ? inches : 0);
+            }
+        }
+
+        // As dense as the biggest other display: the pointer then covers as
+        // much of each per hand movement, and real sizes and the desktop agree
+        RowButton {
+            readonly property var other: root.m ? Displays.monitors.filter(d => d.name !== root.m.name && !d.disabled && Displays.density(d) > 0).reduce((a, b) => !a || b.width * b.height > a.width * a.height ? b : a, null) : null
+            readonly property real scale: other ? Displays.matchingScale(root.m, other) : 0
+
+            Layout.fillWidth: true
+            visible: !!root.m && !root.m.disabled && !root.mirroring && !!other
+            icon: "straighten"
+            text: Tr.tr("Match %1's density").arg(other?.name ?? "")
+            subtext: {
+                if (!other || !root.m)
+                    return "";
+                if (!(scale > 0))
+                    return Tr.tr("Set this display's size first");
+                const mine = Displays.density(root.m), theirs = Displays.density(other);
+                const after = mine * root.m.scale / scale;
+                return Tr.tr("Now %1 px/mm, %2 has %3: scale %4 gives %5. Text gets as small as there, physically").arg(mine.toFixed(2)).arg(other.name).arg(theirs.toFixed(2)).arg(root.scaleText(scale)).arg(after.toFixed(2));
+            }
+            enabled: scale > 0 && Math.abs(scale - (root.m?.scale ?? 0)) > 0.001
+            onClicked: Displays.change(root.m.name, {
+                scale: scale
             })
         }
 

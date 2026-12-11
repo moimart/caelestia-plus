@@ -10,6 +10,10 @@ import "arrange.js" as Arrange
 // The displays as they sit on the desktop, scaled down. Click one to select
 // it; drag one to move it: it snaps against the edge of another, so the
 // pointer can always cross between them, like macOS's arrangement.
+//
+// With Displays.physicalView, at their real sizes instead (what they report,
+// or the diagonal set in Settings): a display dropped against another's edge
+// goes against it on the desktop too, as far along it.
 Item {
     id: root
 
@@ -17,22 +21,54 @@ Item {
 
     // Displays that take part in the layout: on, and not mirroring another
     readonly property var placed: Displays.monitors.filter(m => !m.disabled && (!m.mirrorOf || m.mirrorOf === "none"))
+    // On the desktop, in its pixels, with each one's real size in mm (pw, ph)
     readonly property var rects: placed.map(m => {
         const size = Displays.logicalSize(m);
+        const real = Displays.physicalSize(m);
         return {
             name: m.name,
             x: m.x,
             y: m.y,
             width: size.width,
             height: size.height,
+            pw: real ? real.width : 0,
+            ph: real ? real.height : 0,
             m: m
         };
     })
+    // Desktop pixels per mm of the largest display that knows its size, so
+    // the real-size layout is about as big; one that doesn't know is taken
+    // to be as dense
+    readonly property real perMm: {
+        const known = rects.filter(r => r.pw > 0);
+        if (known.length === 0)
+            return 1;
+        const big = known.reduce((a, b) => b.width * b.height > a.width * a.height ? b : a);
+        return big.width / big.pw;
+    }
+    // Each where it was dropped at real size, if it hasn't moved on the
+    // desktop since; else placed from the desktop layout
+    readonly property var physicalMap: {
+        const map = Arrange.physical(rects.map(r => Object.assign({}, r, r.pw > 0 ? {} : {
+                pw: r.width / perMm,
+                ph: r.height / perMm
+            })), perMm);
+        for (const r of rects) {
+            const st = Displays.saved[r.name]?.physical;
+            if (st && st.from === `${r.x}x${r.y}`) {
+                map[r.name].x = st.x * perMm;
+                map[r.name].y = st.y * perMm;
+            }
+        }
+        return map;
+    }
+    // What's drawn and dragged: the desktop layout, or the real-size one
+    readonly property var shown: Displays.physicalView ? rects.map(r => Object.assign({}, r, physicalMap[r.name])) : rects
     readonly property rect bounds: {
-        if (rects.length === 0)
+        if (shown.length === 0)
             return Qt.rect(0, 0, 1, 1);
-        const x0 = Math.min(...rects.map(r => r.x)), y0 = Math.min(...rects.map(r => r.y));
-        const x1 = Math.max(...rects.map(r => r.x + r.width)), y1 = Math.max(...rects.map(r => r.y + r.height));
+        const x0 = Math.min(...shown.map(r => r.x)), y0 = Math.min(...shown.map(r => r.y));
+        const x1 = Math.max(...shown.map(r => r.x + r.width)), y1 = Math.max(...shown.map(r => r.y + r.height));
         return Qt.rect(x0, y0, x1 - x0, y1 - y0);
     }
     // The layout with room around it to drag a display to any side
@@ -63,7 +99,10 @@ Item {
     // (arrange.js): flush against an edge within 24 px on screen, lined up
     // within 10; further away, where you dropped it
     function snap(name: string, x: real, y: real): point {
-        const p = Arrange.snap(rects, name, x, y, 24 / factor, 10 / factor);
+        // At real sizes it stays where it's dropped
+        if (Displays.physicalView)
+            return Qt.point(x, y);
+        const p = Arrange.snap(shown, name, x, y, 24 / factor, 10 / factor);
         return Qt.point(p.x, p.y);
     }
 
@@ -73,7 +112,7 @@ Item {
 
     // Where the dragged display will land
     StyledRect {
-        readonly property var me: root.rects.find(r => r.name === root.dragging) ?? null
+        readonly property var me: root.shown.find(r => r.name === root.dragging) ?? null
         readonly property point at: root.toCanvas(root.landing.x, root.landing.y)
 
         visible: !!me
@@ -89,7 +128,7 @@ Item {
     }
 
     Repeater {
-        model: root.rects
+        model: root.shown
 
         StyledRect {
             id: screenRect
@@ -141,7 +180,11 @@ Item {
                     width: parent.width
                     visible: screenRect.height > 48
                     horizontalAlignment: Text.AlignHCenter
-                    text: `${screenRect.modelData.m.width} × ${screenRect.modelData.m.height}`
+                    text: {
+                        const m = screenRect.modelData.m;
+                        const inches = Displays.diagonal(m);
+                        return Displays.physicalView ? (inches > 0 ? `${inches}″` : Tr.tr("size unknown")) : `${m.width} × ${m.height}`;
+                    }
                     color: screenRect.isSelected ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
                     font: Tokens.font.label.small
                     elide: Text.ElideRight
@@ -152,8 +195,8 @@ Item {
                 id: mover
 
                 anchors.fill: parent
-                cursorShape: root.rects.length > 1 ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
-                drag.target: root.rects.length > 1 ? screenRect : null
+                cursorShape: root.shown.length > 1 ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
+                drag.target: root.shown.length > 1 ? screenRect : null
                 drag.threshold: 4
                 // Kept inside the canvas
                 drag.minimumX: 0
@@ -172,7 +215,7 @@ Item {
                         return;
                     const p = screenRect.landingFor();
                     root.dragging = "";
-                    if (p.x === screenRect.modelData.x && p.y === screenRect.modelData.y) {
+                    if (Math.round(p.x) === Math.round(screenRect.modelData.x) && Math.round(p.y) === Math.round(screenRect.modelData.y)) {
                         screenRect.x = Qt.binding(() => screenRect.home.x);
                         screenRect.y = Qt.binding(() => screenRect.home.y);
                         return;
@@ -181,7 +224,18 @@ Item {
                     const at = root.toCanvas(p.x, p.y);
                     screenRect.x = at.x;
                     screenRect.y = at.y;
-                    Displays.arrange(screenRect.modelData.name, `${p.x}x${p.y}`);
+                    // At real sizes: where that puts it on the desktop, and
+                    // where it was dropped, to draw it there
+                    const name = screenRect.modelData.name;
+                    const desk = Displays.physicalView ? Arrange.fromPhysical(root.rects, root.physicalMap, name, p.x, p.y) : p;
+                    const pos = `${Math.round(desk.x)}x${Math.round(desk.y)}`;
+                    Displays.arrange(name, pos);
+                    if (Displays.physicalView)
+                        Displays.setPhysical(name, {
+                            x: p.x / root.perMm,
+                            y: p.y / root.perMm,
+                            from: pos
+                        });
                 }
             }
         }
@@ -189,7 +243,7 @@ Item {
 
     StyledText {
         anchors.centerIn: parent
-        visible: root.rects.length === 0
+        visible: root.shown.length === 0
         text: Tr.tr("No displays")
         color: Colours.palette.m3onSurfaceVariant
     }

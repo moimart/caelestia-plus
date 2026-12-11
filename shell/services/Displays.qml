@@ -27,6 +27,8 @@ Singleton {
     property var pending: null
     property int countdown: 0
     property bool refreshAgain
+    // The arrangement at the displays' real sizes, not their desktop ones
+    property bool physicalView
     property bool reloadAfterSave
 
     readonly property int confirmSeconds: 15
@@ -36,6 +38,8 @@ Singleton {
     // Usual scale factors; each display only offers the ones that divide its
     // resolution into whole pixels, which Hyprland insists on
     readonly property list<real> scales: [1, 1.25, 1.333333, 1.5, 1.6, 1.666667, 1.75, 2, 2.25, 2.5, 3]
+    // Settings of a display's own that aren't Hyprland's, kept out of its rule
+    readonly property list<string> ownKeys: ["diagonal", "physical"]
 
     function monitor(name: string): var {
         return monitors.find(m => m.name === name) ?? null;
@@ -54,7 +58,27 @@ Singleton {
                     mode: `${r[1]}x${r[2]}@${r[3]}`
                 });
         }
+        // Running a mode its list doesn't have (a modeline, or a list Hyprland
+        // read before the display behind a receiver changed): that one too,
+        // so it can be kept, and isn't swapped for something from the list
+        if (m?.width && !out.some(x => x.width === m.width && x.height === m.height))
+            out.push({
+                width: m.width,
+                height: m.height,
+                rate: Math.round(m.refreshRate * 100) / 100,
+                mode: savedModeFor(m) ?? `${m.width}x${m.height}@${m.refreshRate.toFixed(2)}`
+            });
         return out.sort((a, b) => b.width * b.height - a.width * a.height || b.rate - a.rate);
+    }
+
+    // The mode saved for a display if it's the size it runs at: a modeline
+    // ("modeline <clock> <width> … <height> …") or "<width>x<height>@<rate>"
+    function savedModeFor(m: var): var {
+        const mode = saved[m.name]?.mode ?? "";
+        const line = /^modeline\s+[\d.]+\s+(\d+)\s+\d+\s+\d+\s+\d+\s+(\d+)/.exec(mode);
+        const plain = /^(\d+)x(\d+)@/.exec(mode);
+        const size = line ?? plain;
+        return size && +size[1] === m.width && +size[2] === m.height ? mode : null;
     }
 
     function resolutions(m: var): var {
@@ -80,6 +104,81 @@ Singleton {
             if (!best || Math.abs(x.rate - m.refreshRate) < Math.abs(best.rate - m.refreshRate))
                 best = x;
         return best;
+    }
+
+    // Its size in millimetres, as it sits (after rotation): from the diagonal
+    // set here, else what it reports, else null. { width, height, set }
+    function physicalSize(m: var): var {
+        const rotated = m.transform % 2 === 1;
+        const w = rotated ? m.height : m.width, h = rotated ? m.width : m.height;
+        const inches = saved[m.name]?.diagonal ?? 0;
+        if (inches > 0 && w > 0 && h > 0) {
+            const d = inches * 25.4 / Math.hypot(w, h);
+            return {
+                width: w * d,
+                height: h * d,
+                set: true
+            };
+        }
+        const pw = rotated ? m.physicalHeight : m.physicalWidth, ph = rotated ? m.physicalWidth : m.physicalHeight;
+        return pw > 0 && ph > 0 ? {
+            width: pw,
+            height: ph,
+            set: false
+        } : null;
+    }
+
+    // Its diagonal in inches, set or reported (0 if neither)
+    function diagonal(m: var): real {
+        const size = physicalSize(m);
+        return size ? Math.round(Math.hypot(size.width, size.height) / 25.4 * 10) / 10 : 0;
+    }
+
+    // The diagonal it really has, for a display that reports none or a wrong
+    // one (a TV behind a receiver); 0 goes back to what it reports
+    function setDiagonal(name: string, inches: real): void {
+        const next = Object.assign({}, saved);
+        const spec = Object.assign({}, next[name]);
+        if (inches > 0)
+            spec.diagonal = Math.round(inches * 10) / 10;
+        else
+            delete spec.diagonal;
+        if (Object.keys(spec).length > 0)
+            next[name] = spec;
+        else
+            delete next[name];
+        saved = next;
+        save();
+    }
+
+    // Where it was dropped in the real-size arrangement, in mm: { x, y, from },
+    // "from" its desktop position then (a later move elsewhere outdates it)
+    function setPhysical(name: string, place: var): void {
+        const next = Object.assign({}, saved);
+        next[name] = Object.assign({}, next[name], {
+            physical: place
+        });
+        saved = next;
+        save();
+    }
+
+    // Desktop pixels per mm: how dense it is on the desktop (0 if unknown)
+    function density(m: var): real {
+        const real = physicalSize(m);
+        return real ? logicalSize(m).width / real.width : 0;
+    }
+
+    // The scale (one it can have) that makes it about as dense as `other`, so
+    // the pointer covers as much of each per hand movement; 0 if either's
+    // size is unknown
+    function matchingScale(m: var, other: var): real {
+        const real = physicalSize(m), target = density(other);
+        if (!real || !(target > 0))
+            return 0;
+        const rotated = m.transform % 2 === 1;
+        const ideal = (rotated ? m.height : m.width) / (real.width * target);
+        const valid = scalesFor(m.width, m.height);
+        return valid.reduce((a, b) => Math.abs(Math.log(b / ideal)) < Math.abs(Math.log(a / ideal)) ? b : a, valid[0] ?? 1);
     }
 
     function scalesFor(width: int, height: int): var {
@@ -206,7 +305,13 @@ Singleton {
     // Forgets what Settings changed on this display, back to the config's rule
     function reset(name: string): void {
         const next = Object.assign({}, saved);
-        delete next[name];
+        // The diagonal stays: it's the display's, not a change to it
+        if (saved[name]?.diagonal)
+            next[name] = {
+                diagonal: saved[name].diagonal
+            };
+        else
+            delete next[name];
         saved = next;
         // Hyprland reloads once the new displays.lua is on disk, not before
         reloadAfterSave = true;
@@ -226,13 +331,14 @@ Singleton {
     }
 
     function isCustomised(name: string): bool {
-        return name in saved;
+        return Object.keys(saved[name] ?? {}).some(k => !ownKeys.includes(k));
     }
 
     function luaSpec(name: string, fields: var): string {
         const parts = [`output = ${JSON.stringify(name)}`];
         for (const [k, v] of Object.entries(fields))
-            parts.push(`${k} = ${typeof v === "string" ? JSON.stringify(v) : v}`);
+            if (!ownKeys.includes(k))
+                parts.push(`${k} = ${typeof v === "string" ? JSON.stringify(v) : v}`);
         return `hl.monitor({ ${parts.join(", ")} })`;
     }
 
@@ -251,8 +357,11 @@ Singleton {
     function save(): void {
         jsonFile.setText(JSON.stringify(saved, null, 4) + "\n");
         const lines = ["-- Written by the shell (Settings → Displays) from displays.json; changes", "-- here are overwritten. Loaded after the host profile: the displays you", "-- changed in Settings, with their mode, position, scale and rotation.", ""];
+        // A display with only settings of its own (a diagonal) has no rule:
+        // an empty one would reset it to its preferred mode
         for (const [name, fields] of Object.entries(saved))
-            lines.push(luaSpec(name, fields));
+            if (Object.keys(fields).some(k => !ownKeys.includes(k)))
+                lines.push(luaSpec(name, fields));
         luaFile.setText(lines.join("\n") + "\n");
     }
 
